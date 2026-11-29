@@ -589,13 +589,41 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [duplicateInspectionModalBill, setDuplicateInspectionModalBill] = useState(null);
 
   const fetchLiveScopeBills = async () => {
+    const INACTIVE_KEYWORDS = ['HIDDEN', 'REMOVED', 'DELETED', 'ARCHIVED', 'INACTIVE', 'CANCELLED', 'OBSOLETE', 'REJECTED'];
+    const isActiveScopeBill = (b) => {
+      if (!b || isGloballyDeletedBill(b)) return false;
+      const st = String(b.status || b.billStatus || b.currentStatus || '').toUpperCase();
+      const stg = String(b.currentStage || '').toUpperCase();
+      if (INACTIVE_KEYWORDS.some(k => st.includes(k) || stg.includes(k))) return false;
+      return true;
+    };
+
+    try {
+      // Primary: Live PostgreSQL Active Pending & Active Paid Bills only (/api/bills-workflow-sync)
+      const syncRes = await fetch(`/api/bills-workflow-sync?_t=${Date.now()}`, { cache: 'no-store' });
+      if (syncRes.ok) {
+        const syncData = await syncRes.json();
+        const activeScope = [
+          ...(syncData.a1Bills || []).map(b => ({ ...b, dashboardScope: 'B1', currentStatus: 'Pending' })),
+          ...(syncData.a1PaidBills || []).map(b => ({ ...b, dashboardScope: 'B1', currentStatus: 'Paid' })),
+          ...(syncData.a4Bills || []).map(b => ({ ...b, dashboardScope: 'CMCHIS', currentStatus: 'Pending' })),
+          ...(syncData.a4PaidBills || []).map(b => ({ ...b, dashboardScope: 'CMCHIS', currentStatus: 'Paid' }))
+        ].filter(isActiveScopeBill);
+        setB1CmchisScopeBills(activeScope);
+        return activeScope;
+      }
+    } catch (syncErr) {
+      console.warn("Direct PostgreSQL active scope fetch warning:", syncErr);
+    }
+
     try {
       const res = await fetch(`${API_BASE_URL}/api/assistant-db/live-scope-bills`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
-          setB1CmchisScopeBills(data);
-          return data;
+          const activeOnly = data.filter(isActiveScopeBill);
+          setB1CmchisScopeBills(activeOnly);
+          return activeOnly;
         }
       }
     } catch (err) {

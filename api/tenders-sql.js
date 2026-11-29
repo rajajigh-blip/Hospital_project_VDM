@@ -3890,7 +3890,24 @@ export default async function handler(req, res) {
         const normInvStrict = (v) => String(v || '').trim().replace(/\s+/g, '').replace(/[|/]/g, '-').toUpperCase();
         const normCodeStrict = (v) => String(v || '').trim().replace(/\s+/g, '').toUpperCase();
 
-        // Centralised Global 4-Table Duplicate Check (B1 Pending, B1 Paid, CMCHIS Pending, CMCHIS Paid + Billing Entry Master)
+        // Strictly count ONLY Active Pending Bills & Active Paid Bills (NEVER Hidden/Removed/Deleted/Archived/Inactive/Cancelled/Obsolete records)
+        const INACTIVE_STATUS_KEYWORDS = ['HIDDEN', 'REMOVED', 'DELETED', 'ARCHIVED', 'INACTIVE', 'CANCELLED', 'OBSOLETE', 'REJECTED'];
+        const isActiveBillForDuplicateCheck = (row) => {
+          if (!row) return false;
+          const st = String(row.status || row.bill_status || '').toUpperCase();
+          const stg = String(row.current_stage || '').toUpperCase();
+          const pp = String(row.pending_paid || '').toUpperCase();
+          if (INACTIVE_STATUS_KEYWORDS.some(k => st.includes(k) || stg.includes(k) || pp.includes(k))) {
+            return false;
+          }
+          // Returned / Pushback rows in a1/a4 are no longer active in those assistant tables
+          if ((row.src_tbl === 'A1' || row.src_tbl === 'A4') && (st.startsWith('RETURNED') || st.includes('PUSHBACK'))) {
+            return false;
+          }
+          return true;
+        };
+
+        // Centralised Global Active-Only Duplicate Check (Active Pending & Active Paid Bills across Billing Entry, B1, CMCHIS)
         const findGlobalDuplicateAcrossAllTables = async ({ companyCode, companyName, companyNameAndAddress, invoiceNo, excludeBillRegisterNo }) => {
           const targetInv = normInvStrict(invoiceNo);
           if (!targetInv) return null;
@@ -3899,14 +3916,24 @@ export default async function handler(req, res) {
           const exclReg = String(excludeBillRegisterNo || '').trim().toUpperCase();
 
           const unionRes = await db.query(
-            `SELECT 'MASTER' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, bill_status AS status, current_stage FROM new_bill_details WHERE COALESCE(TRIM(invoice_no), '') <> ''
+            `SELECT 'MASTER' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, bill_status AS status, current_stage
+             FROM new_bill_details
+             WHERE COALESCE(TRIM(invoice_no), '') <> ''
+               AND UPPER(COALESCE(bill_status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED)%'
              UNION ALL
-             SELECT 'A1' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A1' AS current_stage FROM a1 WHERE COALESCE(TRIM(invoice_no), '') <> ''
+             SELECT 'A1' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A1' AS current_stage
+             FROM a1
+             WHERE COALESCE(TRIM(invoice_no), '') <> ''
+               AND UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'
              UNION ALL
-             SELECT 'A4' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A4' AS current_stage FROM a4 WHERE COALESCE(TRIM(invoice_no), '') <> ''`
+             SELECT 'A4' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A4' AS current_stage
+             FROM a4
+             WHERE COALESCE(TRIM(invoice_no), '') <> ''
+               AND UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'`
           );
 
           for (const row of unionRes.rows || []) {
+            if (!isActiveBillForDuplicateCheck(row)) continue;
             const rowReg = String(row.bill_register_no || '').trim().toUpperCase();
             if (exclReg && rowReg && rowReg === exclReg) continue;
             const rowInv = normInvStrict(row.invoice_no);
@@ -4098,22 +4125,32 @@ export default async function handler(req, res) {
             await db.query('BEGIN');
             await db.query(`SELECT pg_advisory_xact_lock(hashtext('ghvdm_global_invoice_unique_lock'))`);
 
-            // Check ALL 4 logical tables (new_bill_details + a1 + a4)
+            // Check ONLY Active Pending & Active Paid Bills across Billing Entry, B1 (a1), and CMCHIS (a4)
             const existingRegsRes = await db.query(
-              `SELECT bill_register_no, company_name_address, invoice_no, pending_paid, bill_status AS status, current_stage FROM new_bill_details
+              `SELECT 'MASTER' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, bill_status AS status, current_stage
+               FROM new_bill_details
+               WHERE UPPER(COALESCE(bill_status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED)%'
                UNION ALL
-               SELECT bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A1' AS current_stage FROM a1
+               SELECT 'A1' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A1' AS current_stage
+               FROM a1
+               WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'
                UNION ALL
-               SELECT bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A4' AS current_stage FROM a4`
+               SELECT 'A4' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A4' AS current_stage
+               FROM a4
+               WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'`
             );
             let maxSeq2026 = 0;
             const existingCompInvMap = new Map();
+            const existingRegNoSet = new Set();
             for (const r of existingRegsRes.rows || []) {
+              const rRegU = String(r.bill_register_no || '').trim().toUpperCase();
+              if (rRegU) existingRegNoSet.add(rRegU);
               const m = String(r.bill_register_no || '').trim().match(/^(\d{4})-(\d+)$/);
               if (m) {
                 const s = parseInt(m[2], 10);
                 if (!isNaN(s) && s > maxSeq2026 && s < 9000) maxSeq2026 = s;
               }
+              if (!isActiveBillForDuplicateCheck(r)) continue;
               const cKey = normCompanyKey(r.company_name_address);
               const iKey = normInvStrict(r.invoice_no);
               if (cKey && iKey && !existingCompInvMap.has(`${cKey}|${iKey}`)) {
@@ -4154,10 +4191,13 @@ export default async function handler(req, res) {
                 });
               }
               let regNo = String(pb.billRegisterNo || '').trim();
-              if (!regNo || regNo.includes('--')) {
-                maxSeq2026 += 1;
-                regNo = `2026-${maxSeq2026}`;
+              if (!regNo || regNo.includes('--') || existingRegNoSet.has(regNo.toUpperCase())) {
+                do {
+                  maxSeq2026 += 1;
+                  regNo = `2026-${maxSeq2026}`;
+                } while (existingRegNoSet.has(regNo.toUpperCase()));
               }
+              existingRegNoSet.add(regNo.toUpperCase());
               rowsToInsert.push([
                 regNo,
                 pb.receivedDate || null,

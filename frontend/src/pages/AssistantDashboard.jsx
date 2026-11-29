@@ -3200,17 +3200,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         '4036', '5041', '5040', '5039', '5038', '5037', '5036', '5034', '5033', '5032', '5031', '5030', '5029',
         '2026-287', '2026-286', '2790', '2789', 'SRA-25/10-379',
         '2025-4035', '2025-5045', '2025-5044', '5045', '5044', '2025-5043', '2025-5042', '2025-5035', '2025-5028', '2025-5027', '2025-3027', '2026-291', '2026-292',
-        '2026-288', '2026-449',
-        '2025-4034', '2025-4033', '2025-3038', '2025-4043',
+        '2025-28', '2026-288', '2026-449', '2025-9',
+        '2025-4034', '2025-4033', '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
+        '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
         '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
-        '2025-4029', '2025-4028', '2025-4027'
+        '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
       ]);
 
+      const INACTIVE_BILL_KEYWORDS = ['HIDDEN', 'REMOVED', 'DELETED', 'ARCHIVED', 'INACTIVE', 'CANCELLED', 'OBSOLETE', 'REJECTED'];
       const isDeleted = (b) => {
         if (!b) return false;
         const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
         const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
         const batch = b.batchNo ? String(b.batchNo).trim() : '';
+        const stU = String(b.status || b.billStatus || '').toUpperCase();
+        const stgU = String(b.currentStage || '').toUpperCase();
+        if (INACTIVE_BILL_KEYWORDS.some(k => stU.includes(k) || stgU.includes(k))) return true;
         return (reg && purgedLegacyRegs.has(reg)) ||
                (inv && purgedLegacyRegs.has(inv)) ||
                (batch && (purgedLegacyRegs.has(batch) || batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS'))) ||
