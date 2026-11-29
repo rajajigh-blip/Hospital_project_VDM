@@ -2724,6 +2724,17 @@ export default function ManualTenderDashboard({
         'Formula: Lowest Rate = minimum positive quotation among participating companies. Selected Company (L1) & Company-wise Total Amount calculate automatically.';
       ws.getCell(footRow, 1).font = { italic: true, size: 9.5, color: { argb: 'FF475569' } };
 
+      // Print setup so direct Excel printing repeats Hospital Header + Sl. No. & Item Name cleanly
+      ws.pageSetup = {
+        paperSize: 9, // A4
+        orientation: 'landscape',
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+        printTitlesRow: '1:10',
+        printTitlesColumn: 'A:B',
+      };
+
       const buf = await wb.xlsx.writeBuffer();
       const blob = new Blob([buf], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -2743,6 +2754,204 @@ export default function ManualTenderDashboard({
     } catch (err) {
       console.error('Comparative Excel download error:', err);
       showToast('⚠️ Comparative Excel பதிவிறக்கம் தோல்வியடைந்தது.');
+    }
+  };
+
+  // Comparative Statement – 90° Vertical Header Multi-Page PDF (A4, Max 10 Chars Vertical Headers, Centre-Aligned, Zero Gaps)
+  const handleDownloadComparativeVerticalPdf = () => {
+    if (currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
+      return;
+    }
+    const comps = currentManualRecord.companies || [];
+    const rows = computedRows || [];
+    if (rows.length === 0) {
+      showToast('⚠️ Comparative Statement-ல் எந்தப் பொருளும் இல்லை.');
+      return;
+    }
+    try {
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = doc.internal.pageSize.getWidth(); // 210mm
+      const marginX = 6;
+      const usableW = pageW - marginX * 2; // 198mm
+      const trunc10 = (val) => String(val || '').trim().slice(0, 10);
+
+      const drawOfficialPageHeader = (sectionLabel) => {
+        // Navy Blue Hospital Banner
+        doc.setFillColor(5, 46, 92);
+        doc.rect(marginX, 6, usableW, 9, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM - CUDDALORE DISTRICT', pageW / 2, 11.8, { align: 'center' });
+
+        // Comparative Statement Sub-Banner
+        doc.setFillColor(252, 231, 243);
+        doc.setDrawColor(157, 23, 77);
+        doc.setLineWidth(0.25);
+        doc.rect(marginX, 15.5, usableW, 6.2, 'FD');
+        doc.setTextColor(157, 23, 77);
+        doc.setFontSize(9.5);
+        doc.text(`COMPARATIVE STATEMENT  |  ${sectionLabel}`, pageW / 2, 19.8, { align: 'center' });
+
+        // Compact Metadata Strip
+        doc.setTextColor(15, 23, 42);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.6);
+        const refLine = `Ref: ${currentManualRecord.referenceNo || ''}  |  Ward: ${currentManualRecord.wardName || ''}  |  Period: ${currentManualRecord.periodFromDate || ''} to ${currentManualRecord.periodToDate || ''}`;
+        const dateLine = `Call: ${currentManualRecord.quotationDate || ''}  |  Last: ${currentManualRecord.lastDateForReceipt || ''}  |  CS/Open: ${currentManualRecord.comparativeDate || ''}  |  Items: ${rows.length}  |  Companies: ${comps.length}`;
+        doc.text(refLine, marginX, 25.2);
+        doc.setFont('helvetica', 'normal');
+        doc.text(dateLine, marginX, 28.8);
+      };
+
+      const renderVerticalHeaderTable = ({ sectionLabel, headers, bodyRows, colWidths, isFirstSection }) => {
+        if (!isFirstSection) {
+          doc.addPage();
+        }
+        const verticalHeaderHeight = 32; // Tall enough for 10 bold vertical chars
+        autoTable(doc, {
+          startY: 31,
+          margin: { left: marginX, right: marginX, top: 31, bottom: 10 },
+          head: [headers.map(() => '')], // Custom 90° vertical text drawn in didDrawCell
+          body: bodyRows,
+          theme: 'grid',
+          showHead: 'everyPage',
+          styles: {
+            font: 'helvetica',
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            textColor: [15, 23, 42],
+            halign: 'center',
+            valign: 'middle',
+            cellPadding: { top: 1.4, right: 1.0, bottom: 1.4, left: 1.0 },
+            lineColor: [30, 41, 59],
+            lineWidth: 0.25,
+            overflow: 'linebreak',
+          },
+          headStyles: {
+            fillColor: [5, 46, 92],
+            textColor: [255, 255, 255],
+            minCellHeight: verticalHeaderHeight,
+            halign: 'center',
+            valign: 'middle',
+            lineColor: [255, 255, 255],
+            lineWidth: 0.25,
+          },
+          alternateRowStyles: {
+            fillColor: [248, 250, 252],
+          },
+          columnStyles: colWidths.reduce((acc, w, idx) => {
+            acc[idx] = {
+              cellWidth: w,
+              halign: isFirstSection && idx === 1 ? 'left' : 'center',
+              valign: 'middle',
+            };
+            return acc;
+          }, {}),
+          didDrawPage: () => {
+            drawOfficialPageHeader(sectionLabel);
+          },
+          didDrawCell: (data) => {
+            if (data.section === 'head') {
+              const rawLabel = trunc10(headers[data.column.index] || '');
+              if (!rawLabel) return;
+              const cx = data.cell.x + data.cell.width / 2 + 1.3;
+              const cy = data.cell.y + data.cell.height - 2.2;
+              doc.setTextColor(255, 255, 255);
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(9.5);
+              doc.text(rawLabel, cx, cy, { angle: 90, align: 'left' });
+            }
+          },
+        });
+      };
+
+      // PAGE GROUP 1: Full Item Details (Sl. No., Full Item Name, Per Unit, Req Qty, TNMSC Rate, Old Rate)
+      const p1Headers = ['Sl. No.', 'Item Name', 'Per Unit', 'Req. Qty', 'TNMSC Rate', 'Old Rate'];
+      const p1Widths = [12, 102, 20, 20, 22, 22]; // Sum = 198mm (100% full width, zero gap)
+      const p1Body = rows.map((r, idx) => [
+        String(idx + 1),
+        String(r.itemName || ''),
+        String(r.unit || 'No'),
+        String(r.requiredQty ?? 0),
+        Number(r.tnmscRate || 0).toFixed(2),
+        Number(r.oldRate || 0).toFixed(2),
+      ]);
+      renderVerticalHeaderTable({
+        sectionLabel: 'PART 1: FULL ITEM DETAILS',
+        headers: p1Headers,
+        bodyRows: p1Body,
+        colWidths: p1Widths,
+        isFirstSection: true,
+      });
+
+      // SUBSEQUENT PAGE GROUPS: Sl. No. + Item Name (First 10 Chars) + Companies (6 per page, full width, zero gaps) + L1 on final group
+      const COMPS_PER_PAGE = 6;
+      const totalCompChunks = Math.max(1, Math.ceil(comps.length / COMPS_PER_PAGE));
+      for (let chunkIdx = 0; chunkIdx < totalCompChunks; chunkIdx++) {
+        const chunkComps = comps.slice(chunkIdx * COMPS_PER_PAGE, (chunkIdx + 1) * COMPS_PER_PAGE);
+        const isLastChunk = chunkIdx === totalCompChunks - 1;
+        const headers = [
+          'Sl. No.',
+          'Item Name',
+          ...chunkComps.map((c, i) => trunc10(c.name || `Comp ${chunkIdx * COMPS_PER_PAGE + i + 1}`)),
+          ...(isLastChunk ? ['Lowest L1', 'Selected'] : []),
+        ];
+        const fixedLeftW = 11 + 33; // Sl.No (11mm) + Item Name 10 chars (33mm) = 44mm
+        const dynamicColsCount = headers.length - 2;
+        const eachDynW = dynamicColsCount > 0 ? Number(((usableW - fixedLeftW) / dynamicColsCount).toFixed(2)) : 30;
+        const colWidths = [11, 33, ...Array(dynamicColsCount).fill(eachDynW)];
+
+        const bodyRows = rows.map((r, idx) => [
+          String(idx + 1),
+          trunc10(r.itemName || ''),
+          ...chunkComps.map((c) => {
+            const rawVal = currentManualRecord.ratesMap?.[c.id]?.[r.id];
+            const n = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : null;
+            return n !== null ? n.toFixed(2) : '-';
+          }),
+          ...(isLastChunk
+            ? [
+                r.lowestRate !== null && r.lowestRate > 0 ? Number(r.lowestRate).toFixed(2) : '-',
+                trunc10(r.lowestCompany || '-'),
+              ]
+            : []),
+        ]);
+
+        const startCompNum = chunkIdx * COMPS_PER_PAGE + 1;
+        const endCompNum = Math.min(comps.length, (chunkIdx + 1) * COMPS_PER_PAGE);
+        renderVerticalHeaderTable({
+          sectionLabel:
+            comps.length > 0
+              ? `PART ${chunkIdx + 2}: COMPANIES ${startCompNum} TO ${endCompNum}${isLastChunk ? ' & L1 RESULT' : ''}`
+              : 'PART 2: L1 RESULT',
+          headers,
+          bodyRows,
+          colWidths,
+          isFirstSection: false,
+        });
+      }
+
+      // Page numbers footer across all generated PDF pages
+      const pageTotal = doc.internal.getNumberOfPages();
+      for (let p = 1; p <= pageTotal; p++) {
+        doc.setPage(p);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text(`Page ${p} of ${pageTotal}`, pageW - marginX, 293, { align: 'right' });
+        doc.text(`GH Virudhachalam - Comparative Statement (${currentManualRecord.referenceNo || ''})`, marginX, 293);
+      }
+
+      const safeRef = String(currentManualRecord.referenceNo || 'Comparative_Statement')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 45);
+      doc.save(`Comparative_Statement_Vertical_${safeRef}.pdf`);
+      showToast(`✓ Downloaded Vertical Header Comparative PDF (${pageTotal} pages, ${comps.length} Companies)!`);
+    } catch (err) {
+      console.error('Comparative Vertical PDF error:', err);
+      showToast('⚠️ Comparative PDF பதிவிறக்கம் தோல்வியடைந்தது.');
     }
   };
 
@@ -5799,6 +6008,32 @@ export default function ManualTenderDashboard({
                   <FileSpreadsheet size={15} />
                   <span>Comparative Excel</span>
                   <Download size={15} />
+                </button>
+
+                {/* Comparative Statement – 90° Vertical Header Multi-Page PDF Download Button */}
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleDownloadComparativeVerticalPdf}
+                  title="Download Comparative Statement PDF (90° Vertical Headers, Full Item Details on Page 1 & Companies on subsequent pages)"
+                  style={{
+                    backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#dc2626',
+                    color: '#ffffff',
+                    border: currentManualRecord.isClearedState ? '2px solid #64748b' : '2px solid #991b1b',
+                    borderRadius: '7px',
+                    padding: '5px 15px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: currentManualRecord.isClearedState ? 'none' : '0 2px 8px rgba(220, 38, 38, 0.32)',
+                  }}
+                >
+                  <FileText size={15} />
+                  <span>PDF Download</span>
+                  <Download size={14} />
                 </button>
               </div>
 
