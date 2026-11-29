@@ -28,7 +28,6 @@ import LettersDashboard from './pages/LettersDashboard';
 import RecordRoomLoginPage from './pages/RecordRoomLoginPage';
 import RecordRoomDashboard from './pages/RecordRoomDashboard';
 import RegisterInventoryInputPage from './pages/RegisterInventoryInputPage';
-import GlobalLoadingOverlay from './components/GlobalLoadingOverlay';
 import TenderLoginPage from './pages/TenderLoginPage';
 import TenderDashboard from './pages/TenderDashboard';
 import ETenderSystemPage from './pages/ETenderSystemPage';
@@ -646,7 +645,6 @@ function App() {
   return (
     <Router basename="/">
       <DialogProvider>
-        <GlobalLoadingOverlay />
         <AppLayout />
       </DialogProvider>
     </Router>
