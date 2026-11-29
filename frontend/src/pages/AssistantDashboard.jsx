@@ -3050,6 +3050,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         // 3. Reconcile from Master / RC pool if needed for Assistant sections
         if (['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)) {
           const existingRegs = new Set(cleanData.map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
+          const buildCompInvKey = (b) => {
+            const invU = String(b?.invoiceNo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const compU = String(b?.companyName || b?.companyNameAndAddress || '').split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            return (compU && invU) ? `${compU}|${invU}` : '';
+          };
+          const existingCompInvKeys = new Set(cleanData.map(buildCompInvKey).filter(Boolean));
           const batchByRegMap = new Map();
           try {
             const localBatches = JSON.parse(localStorage.getItem(`hospital_completed_batches_${apiTableEndpoint}`) || '[]');
@@ -3092,7 +3098,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             combinedPool.forEach(mb => {
               if (!mb || !mb.billRegisterNo || isPurgedBill(mb)) return;
               const regU = String(mb.billRegisterNo).trim().toUpperCase();
-              if (existingRegs.has(regU)) return;
+              const mbCompInvKey = buildCompInvKey(mb);
+              if (mbCompInvKey && existingCompInvKeys.has(mbCompInvKey)) return;
+              if (!mbCompInvKey && existingRegs.has(regU)) return;
               const stU = String(mb.billStatus || mb.status || '').toUpperCase();
               const stgU = String(mb.currentStage || '').toUpperCase();
               const ppU = String(mb.pendingPaid || '').toUpperCase();
@@ -3116,6 +3124,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
               if (belongsToThisAsst) {
                 existingRegs.add(regU);
+                if (mbCompInvKey) existingCompInvKeys.add(mbCompInvKey);
                 const matchedBatchInfo = batchByRegMap.get(regU);
                 const restoredBatchNo = mb.batchNo || matchedBatchInfo?.batchNo || null;
                 cleanData.push({
@@ -3165,11 +3174,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const dedupMap = new Map();
       cleanData.forEach(b => {
         if (!b) return;
-        const key = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : String(b.id);
+        const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        const invU = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+        const compU = String(b.companyName || b.companyNameAndAddress || '').split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const key = (compU && invU) ? `${compU}|${invU}` : (regU || String(b.id));
         if (!dedupMap.has(key)) {
           dedupMap.set(key, b);
         } else {
-          if (b.status && b.status.startsWith('FORWARDED_TO_')) {
+          const existing = dedupMap.get(key);
+          if (b.status && b.status.startsWith('FORWARDED_TO_') && (!existing.status || !existing.status.startsWith('FORWARDED_TO_'))) {
             dedupMap.set(key, b);
           }
         }
@@ -3187,11 +3200,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         '4036', '5041', '5040', '5039', '5038', '5037', '5036', '5034', '5033', '5032', '5031', '5030', '5029',
         '2026-287', '2026-286', '2790', '2789', 'SRA-25/10-379',
         '2025-4035', '2025-5045', '2025-5044', '5045', '5044', '2025-5043', '2025-5042', '2025-5035', '2025-5028', '2025-5027', '2025-3027', '2026-291', '2026-292',
-        '2025-28', '2026-288', '2026-449', '2025-9',
-        '2025-4034', '2025-4033', '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
-        '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
+        '2026-288', '2026-449',
+        '2025-4034', '2025-4033', '2025-3038', '2025-4043',
         '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
-        '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
+        '2025-4029', '2025-4028', '2025-4027'
       ]);
 
       const isDeleted = (b) => {
