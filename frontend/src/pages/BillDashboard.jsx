@@ -98,21 +98,15 @@ export const isGloballyDeletedBill = (b) => {
   const id = b.id != null ? String(b.id).trim() : '';
   const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
   const batch = b.batchNo ? String(b.batchNo).trim() : '';
-  let localDelRegs = new Set();
-  let localDelIds = new Set();
-  try {
-    const rawRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-    const cleanedRegs = rawRegs.filter(r => r !== '2026-1' && r !== '2025-1');
-    if (cleanedRegs.length !== rawRegs.length) {
-      localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(cleanedRegs));
-    }
-    localDelRegs = new Set(cleanedRegs);
-    const rawIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-    localDelIds = new Set(rawIds.filter(x => isNaN(Number(x)) || Number(x) > 30));
-  } catch (e) {}
+  const st = String(b.billStatus || b.status || '').toUpperCase();
 
-  return (reg && (localDelRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg))) ||
-         (id && (localDelIds.has(id) || PERMANENT_DELETED_IDS.has(id) || PERMANENT_DELETED_IDS.has(Number(id)))) ||
+  // Never let stale browser localStorage (ghvdm_deleted_regs / ghvdm_deleted_ids) hide live Active PostgreSQL bills!
+  if (st.includes('DELETED') || st.includes('HIDDEN') || st.includes('REMOVED') || st.includes('ARCHIVED')) {
+    return true;
+  }
+
+  return (reg && PERMANENT_DELETED_REGS.has(reg)) ||
+         (id && (PERMANENT_DELETED_IDS.has(id) || PERMANENT_DELETED_IDS.has(Number(id)))) ||
          (inv && PERMANENT_DELETED_REGS.has(inv)) ||
          (batch && (batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS')));
 };
