@@ -26,6 +26,7 @@ import {
   Search,
   AlertCircle,
   Edit3,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   fetchMasterCompanies,
@@ -2431,6 +2432,318 @@ export default function ManualTenderDashboard({
       });
       return { items: nextItems };
     });
+  };
+
+  // Ref for Comparative Statement horizontal table scroll (Markers A & B: « / » bar)
+  const compTableScrollRef = useRef(null);
+
+  // Marker C: Download Complete Comparative Statement as Styled .xlsx with Live Formulas & Company-wise Totals
+  const handleDownloadComparativeExcel = async () => {
+    if (currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
+      return;
+    }
+    const comps = currentManualRecord.companies || [];
+    const rows = computedRows || [];
+    if (rows.length === 0) {
+      showToast('⚠️ Comparative Statement-ல் எந்தப் பொருளும் இல்லை.');
+      return;
+    }
+    try {
+      const ExcelJSModule = await import('exceljs');
+      const ExcelJS = ExcelJSModule.default || ExcelJSModule;
+      const wb = new ExcelJS.Workbook();
+      wb.creator = 'Government Hospital Virudhachalam';
+      wb.created = new Date();
+      const ws = wb.addWorksheet('Comparative Statement', {
+        views: [{ state: 'frozen', xSplit: 2, ySplit: 10 }],
+      });
+
+      const colLetter = (colNum) => {
+        let s = '';
+        let n = colNum;
+        while (n > 0) {
+          const rem = (n - 1) % 26;
+          s = String.fromCharCode(65 + rem) + s;
+          n = Math.floor((n - 1) / 26);
+        }
+        return s;
+      };
+
+      const compCount = Math.max(1, comps.length);
+      const firstCompCol = 7; // G
+      const lastCompCol = firstCompCol + compCount - 1;
+      const lowestRateCol = lastCompCol + 1;
+      const selectedCompCol = lastCompCol + 2;
+      const totalCols = selectedCompCol;
+
+      // Column widths
+      ws.getColumn(1).width = 8;
+      ws.getColumn(2).width = 34;
+      ws.getColumn(3).width = 11;
+      ws.getColumn(4).width = 14;
+      ws.getColumn(5).width = 14;
+      ws.getColumn(6).width = 14;
+      for (let c = firstCompCol; c <= lastCompCol; c++) {
+        ws.getColumn(c).width = 18;
+      }
+      ws.getColumn(lowestRateCol).width = 16;
+      ws.getColumn(selectedCompCol).width = 24;
+
+      // Row 1: Hospital Name Banner
+      ws.mergeCells(1, 1, 1, totalCols);
+      const r1 = ws.getCell(1, 1);
+      r1.value = 'GOVERNMENT HOSPITAL, VIRUDHACHALAM – CUDDALORE DISTRICT';
+      r1.font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+      r1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF052E5C' } };
+      r1.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(1).height = 28;
+
+      // Row 3: COMPARATIVE STATEMENT Heading
+      ws.mergeCells(3, 1, 3, totalCols);
+      const r3 = ws.getCell(3, 1);
+      r3.value = 'COMPARATIVE STATEMENT';
+      r3.font = { bold: true, size: 12, color: { argb: 'FF9D174D' } };
+      r3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7F3' } };
+      r3.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(3).height = 22;
+
+      // Rows 5-7: Metadata (Ref No, Period, Ward, 4 Dates, Total Items & Total Companies)
+      const periodLine = `${currentManualRecord.quotationPeriod || ''} | From: ${currentManualRecord.periodFromDate || ''} To: ${currentManualRecord.periodToDate || ''} | FY ${currentManualRecord.financialYear || ''}`;
+      ws.getCell(5, 1).value = 'Reference No.';
+      ws.getCell(5, 2).value = `${currentManualRecord.referenceNo || ''} — ${currentManualRecord.wardName || ''}`;
+      ws.getCell(5, 5).value = 'Quotation Call Date';
+      ws.getCell(5, 6).value = currentManualRecord.quotationDate || '';
+      ws.getCell(5, 7).value = 'Last Date for Receipt of Quotation';
+      ws.getCell(5, 8).value = currentManualRecord.lastDateForReceipt || '';
+      if (totalCols >= 10) {
+        ws.getCell(5, 9).value = 'Comparative Statement Date';
+        ws.getCell(5, 10).value = currentManualRecord.comparativeDate || '';
+      }
+
+      ws.getCell(6, 1).value = 'Quotation Period';
+      ws.getCell(6, 2).value = periodLine;
+      ws.getCell(6, 5).value = 'Tender Open Date';
+      ws.getCell(6, 6).value = currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate || '';
+      ws.getCell(6, 7).value = 'Total Items';
+      ws.getCell(6, 8).value = rows.length;
+      if (totalCols >= 10) {
+        ws.getCell(6, 9).value = 'Total Companies';
+        ws.getCell(6, 10).value = comps.length;
+      }
+
+      ws.getCell(7, 1).value = 'Ward';
+      ws.getCell(7, 2).value = currentManualRecord.wardName || '';
+
+      [5, 6, 7].forEach((rn) => {
+        ws.getRow(rn).height = 20;
+        [1, 5, 7, 9].forEach((cn) => {
+          if (cn <= totalCols && ws.getCell(rn, cn).value) {
+            ws.getCell(rn, cn).font = { bold: true, size: 10, color: { argb: 'FF0F172A' } };
+            ws.getCell(rn, cn).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+          }
+        });
+      });
+
+      // Row 9: Group Header Row
+      ws.mergeCells(9, 1, 9, 6);
+      ws.getCell(9, 1).value = 'ITEM DETAILS';
+      ws.getCell(9, 1).font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+      ws.getCell(9, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF052E5C' } };
+      ws.getCell(9, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+      ws.mergeCells(9, firstCompCol, 9, lastCompCol);
+      ws.getCell(9, firstCompCol).value = 'QUOTED RATE BY COMPANIES (₹)';
+      ws.getCell(9, firstCompCol).font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+      ws.getCell(9, firstCompCol).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B4A8B' } };
+      ws.getCell(9, firstCompCol).alignment = { horizontal: 'center', vertical: 'middle' };
+
+      ws.mergeCells(9, lowestRateCol, 9, selectedCompCol);
+      ws.getCell(9, lowestRateCol).value = 'LOWEST QUOTATION (L1)';
+      ws.getCell(9, lowestRateCol).font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+      ws.getCell(9, lowestRateCol).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14532D' } };
+      ws.getCell(9, lowestRateCol).alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(9).height = 22;
+
+      // Row 10: Table Column Headers
+      const baseHeaders = ['Sl. No.', 'Item Name', 'Per Unit', 'Required Qty.', 'TNMSC Rate (₹)', 'Old Rate (₹)'];
+      baseHeaders.forEach((h, i) => {
+        const cell = ws.getCell(10, i + 1);
+        cell.value = h;
+        const bg = i === 4 ? 'FF6B21A8' : i === 5 ? 'FF92400E' : 'FF052E5C';
+        cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      });
+      if (comps.length === 0) {
+        const cell = ws.getCell(10, firstCompCol);
+        cell.value = 'Company 1';
+        cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      } else {
+        comps.forEach((c, idx) => {
+          const cell = ws.getCell(10, firstCompCol + idx);
+          cell.value = `Company ${idx + 1}\n${c.name || ''}`;
+          cell.font = { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        });
+      }
+      const lrHead = ws.getCell(10, lowestRateCol);
+      lrHead.value = 'Lowest Rate (₹)';
+      lrHead.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+      lrHead.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF15803D' } };
+      lrHead.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+      const scHead = ws.getCell(10, selectedCompCol);
+      scHead.value = 'Selected Company (L1)';
+      scHead.font = { bold: true, size: 10, color: { argb: 'FF0F172A' } };
+      scHead.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFACC15' } };
+      scHead.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      ws.getRow(10).height = 34;
+
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+
+      const firstCompColLtr = colLetter(firstCompCol);
+      const lastCompColLtr = colLetter(lastCompCol);
+      const lowestRateColLtr = colLetter(lowestRateCol);
+
+      // Data Rows (Row 11+)
+      const dataStartRow = 11;
+      rows.forEach((r, idx) => {
+        const rn = dataStartRow + idx;
+        ws.getCell(rn, 1).value = idx + 1;
+        ws.getCell(rn, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+        ws.getCell(rn, 2).value = r.itemName || '';
+        ws.getCell(rn, 2).font = { bold: true, size: 10 };
+        ws.getCell(rn, 3).value = r.unit || 'No';
+        ws.getCell(rn, 3).alignment = { horizontal: 'center', vertical: 'middle' };
+        ws.getCell(rn, 4).value = Number(r.requiredQty || 0);
+        ws.getCell(rn, 4).alignment = { horizontal: 'center', vertical: 'middle' };
+        ws.getCell(rn, 5).value = Number(r.tnmscRate || 0);
+        ws.getCell(rn, 5).numFmt = '0.00';
+        ws.getCell(rn, 6).value = Number(r.oldRate || 0);
+        ws.getCell(rn, 6).numFmt = '0.00';
+
+        comps.forEach((c, cIdx) => {
+          const rawVal = currentManualRecord.ratesMap?.[c.id]?.[r.id];
+          const numVal = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : null;
+          const cell = ws.getCell(rn, firstCompCol + cIdx);
+          if (numVal !== null) {
+            cell.value = numVal;
+            cell.numFmt = '0.00';
+          }
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        });
+
+        const rangeStr = `${firstCompColLtr}${rn}:${lastCompColLtr}${rn}`;
+        const headerRangeStr = `$${firstCompColLtr}$10:$${lastCompColLtr}$10`;
+        const lrCell = ws.getCell(rn, lowestRateCol);
+        lrCell.value = {
+          formula: `IFERROR(AGGREGATE(15,6,${rangeStr}/(${rangeStr}>0),1),"")`,
+          result: r.lowestRate !== null && r.lowestRate > 0 ? Number(r.lowestRate) : '',
+        };
+        lrCell.numFmt = '0.00';
+        lrCell.font = { bold: true, color: { argb: 'FF14532D' } };
+        lrCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+        lrCell.alignment = { horizontal: 'right', vertical: 'middle' };
+
+        const scCell = ws.getCell(rn, selectedCompCol);
+        scCell.value = {
+          formula: `IF(${lowestRateColLtr}${rn}="","",INDEX(${headerRangeStr},1,MATCH(${lowestRateColLtr}${rn},${rangeStr},0)))`,
+          result: r.lowestCompany || '',
+        };
+        scCell.font = { bold: true, color: { argb: 'FF713F12' } };
+        scCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } };
+        scCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+        for (let cc = 1; cc <= totalCols; cc++) {
+          ws.getCell(rn, cc).border = thinBorder;
+        }
+        ws.getRow(rn).height = 22;
+      });
+
+      // Company-wise Total Amount Row (Qty × Quoted Rate)
+      const dataEndRow = dataStartRow + rows.length - 1;
+      const totalRowNum = dataEndRow + 1;
+      ws.mergeCells(totalRowNum, 1, totalRowNum, 6);
+      const totLabel = ws.getCell(totalRowNum, 1);
+      totLabel.value = 'COMPANY-WISE TOTAL AMOUNT (Required Qty × Quoted Rate) (₹)';
+      totLabel.font = { bold: true, size: 10, color: { argb: 'FF0F172A' } };
+      totLabel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+      totLabel.alignment = { horizontal: 'right', vertical: 'middle' };
+
+      comps.forEach((c, cIdx) => {
+        const cColLtr = colLetter(firstCompCol + cIdx);
+        const manualTotal = rows.reduce((sum, r) => {
+          const v = Number(currentManualRecord.ratesMap?.[c.id]?.[r.id] || 0);
+          return sum + (v > 0 ? v * Number(r.requiredQty || 0) : 0);
+        }, 0);
+        const tCell = ws.getCell(totalRowNum, firstCompCol + cIdx);
+        tCell.value = {
+          formula: `SUMPRODUCT($D$${dataStartRow}:$D$${dataEndRow},${cColLtr}${dataStartRow}:${cColLtr}${dataEndRow})`,
+          result: manualTotal,
+        };
+        tCell.numFmt = '₹#,##0.00';
+        tCell.font = { bold: true, size: 10, color: { argb: 'FF1E3A8A' } };
+        tCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
+        tCell.alignment = { horizontal: 'right', vertical: 'middle' };
+      });
+
+      const l1GrandTotal = rows.reduce((sum, r) => sum + (r.lowestRate > 0 ? Number(r.lowestRate) * Number(r.requiredQty || 0) : 0), 0);
+      const l1TotCell = ws.getCell(totalRowNum, lowestRateCol);
+      l1TotCell.value = {
+        formula: `SUMPRODUCT($D$${dataStartRow}:$D$${dataEndRow},${lowestRateColLtr}${dataStartRow}:${lowestRateColLtr}${dataEndRow})`,
+        result: l1GrandTotal,
+      };
+      l1TotCell.numFmt = '₹#,##0.00';
+      l1TotCell.font = { bold: true, size: 10, color: { argb: 'FF14532D' } };
+      l1TotCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBBF7D0' } };
+      l1TotCell.alignment = { horizontal: 'right', vertical: 'middle' };
+
+      const sumNoteCell = ws.getCell(totalRowNum, selectedCompCol);
+      sumNoteCell.value = `Items: ${rows.length} | Companies: ${comps.length}`;
+      sumNoteCell.font = { bold: true, size: 9.5, color: { argb: 'FF0F172A' } };
+      sumNoteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF08A' } };
+      sumNoteCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let cc = 1; cc <= totalCols; cc++) {
+        ws.getCell(totalRowNum, cc).border = thinBorder;
+      }
+      ws.getRow(totalRowNum).height = 24;
+
+      // Footer Note
+      const footRow = totalRowNum + 2;
+      ws.mergeCells(footRow, 1, footRow, totalCols);
+      ws.getCell(footRow, 1).value =
+        'Formula: Lowest Rate = minimum positive quotation among participating companies. Selected Company (L1) & Company-wise Total Amount calculate automatically.';
+      ws.getCell(footRow, 1).font = { italic: true, size: 9.5, color: { argb: 'FF475569' } };
+
+      const buf = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buf], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeRef = String(currentManualRecord.referenceNo || 'Comparative_Statement')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 45);
+      a.href = url;
+      a.download = `Comparative_Statement_${safeRef}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      showToast(`✓ Downloaded Comparative Statement Excel (${rows.length} Items, ${comps.length} Companies)!`);
+    } catch (err) {
+      console.error('Comparative Excel download error:', err);
+      showToast('⚠️ Comparative Excel பதிவிறக்கம் தோல்வியடைந்தது.');
+    }
   };
 
   const handleToggleComparativeEditMode = () => {
@@ -5461,6 +5774,32 @@ export default function ManualTenderDashboard({
                   <Edit3 size={14} />
                   <span>Edit</span>
                 </button>
+
+                {/* Marker C: Green Comparative Excel Download Button (.xlsx with all live companies, items, rates & L1 formulas) */}
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleDownloadComparativeExcel}
+                  title="Download complete Comparative Statement in .xlsx format (all companies, items, rates, L1 & totals)"
+                  style={{
+                    backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#15803d',
+                    color: '#ffffff',
+                    border: currentManualRecord.isClearedState ? '2px solid #64748b' : '2px solid #166534',
+                    borderRadius: '7px',
+                    padding: '5px 15px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    boxShadow: currentManualRecord.isClearedState ? 'none' : '0 2px 8px rgba(21, 128, 61, 0.32)',
+                  }}
+                >
+                  <FileSpreadsheet size={15} />
+                  <span>Comparative Excel</span>
+                  <Download size={15} />
+                </button>
               </div>
 
               {topHalfSaveBannerMsg && (
@@ -5700,7 +6039,30 @@ export default function ManualTenderDashboard({
           No active Quotation Reference Number table is currently displayed. Select an active Reference Number above or forward a verified requirement from Chief Pharmacist Dashboard.
         </div>
       ) : !currentManualRecord.isComparativeHidden || Boolean(refProp) ? (
-        <div style={{ padding: '0.9rem 1.1rem', overflowX: 'auto' }}>
+        <div style={{ padding: '0.75rem 1.1rem' }}>
+          {/* Markers A & B: Purple Horizontal Scroll Bar with « (Left) and » (Right) Quick Scroll Buttons */}
+          {!refProp && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.55rem' }}>
+              <button
+                type="button"
+                onClick={() => compTableScrollRef.current?.scrollBy({ left: -420, behavior: 'smooth' })}
+                title="Scroll Table Left"
+                style={{ width: '30px', height: '30px', borderRadius: '50%', border: 'none', backgroundColor: '#7e22ce', color: '#ffffff', fontWeight: '900', fontSize: '0.95rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 2px 6px rgba(126, 34, 206, 0.3)' }}
+              >
+                «
+              </button>
+              <div style={{ flex: 1, height: '6px', borderRadius: '999px', background: 'linear-gradient(90deg, #7e22ce 0%, #9333ea 50%, #7e22ce 100%)' }} />
+              <button
+                type="button"
+                onClick={() => compTableScrollRef.current?.scrollBy({ left: 420, behavior: 'smooth' })}
+                title="Scroll Table Right"
+                style={{ width: '30px', height: '30px', borderRadius: '50%', border: 'none', backgroundColor: '#7e22ce', color: '#ffffff', fontWeight: '900', fontSize: '0.95rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 2px 6px rgba(126, 34, 206, 0.3)' }}
+              >
+                »
+              </button>
+            </div>
+          )}
+        <div ref={compTableScrollRef} style={{ overflowX: 'auto' }}>
         <table
           style={{
             width: '100%',
@@ -6288,6 +6650,7 @@ export default function ManualTenderDashboard({
             )}
           </tbody>
         </table>
+        </div>
         <datalist id="comparative-unit-options">
           <option value="No" />
           <option value="Nos" />
