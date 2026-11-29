@@ -5,6 +5,7 @@ import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import CentralMasterTableView from '../components/CentralMasterTableView';
 import DbMaster521View from '../components/DbMaster521View';
+import { autoSaveToDbMaster, markForwardedInDbMaster, deleteFromDbMaster } from '../utils/dbMasterStore';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
@@ -1330,6 +1331,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         } catch (bcErr) {}
       } catch (e) {}
 
+      // நிகழ்வு A: On Forward -> Update Status = 'Forwarded' & Forwarded_Date in DB MASTER (NEVER insert duplicate, NEVER delete from DB MASTER)
+      markForwardedInDbMaster(selectedBillObjs, targetTableKey === 'A4' ? 'B4 (CMCHIS)' : 'B1 (Assistant-1)');
+
       // Remove ONLY the forwarded bills from the active Pending Bills list; retain all records in allBills with updated status
       setBills(prev => prev.filter(b => {
         const bIdStr = String(b?.id || '');
@@ -1477,7 +1481,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       const numIds = selectedIds.filter(id => typeof id === 'number' || /^\d+$/.test(id)).map(Number);
 
+      // நிகழ்வு B: Manual Delete -> Delete from BOTH ACTIVE TABLE & DB MASTER
+      deleteFromDbMaster(selectedList);
+
       await Promise.allSettled([
+        fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'DELETE_BILL_SYNC', ids: numIds, regNos: selectedRegNos, deletedBy: 'Billing Entry User' })
+        }),
         fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
           method: 'POST',
           headers,
@@ -1513,10 +1525,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setIsDeleting(false);
     }
 
-    // 4. Show success message
-    alert(`${count} selected bill(s) permanently deleted from Master Table and SQL Database.`);
-    setSuccessMsg(`${count} selected bill(s) permanently deleted from Master Table and SQL Database.`);
-    await fetchBills();
+    // 4. Center Screen Notification (நிகழ்வு B)
+    setSkippedDupNavInfo(null);
+    setError('');
+    setSuccessMsg(`பதிவு ACTIVE TABLE மற்றும் DB MASTER-லிருந்து நீக்கப்பட்டது (${count} Bill${count > 1 ? 's' : ''})`);
+    await fetchBills(true);
     fetchNextId();
   };
 
@@ -1567,7 +1580,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const regNos = [bill.billRegisterNo, displayNo].filter(Boolean);
       const ids = bill.id && (typeof bill.id === 'number' || /^\d+$/.test(bill.id)) ? [Number(bill.id)] : [];
 
+      // நிகழ்வு B: Manual Delete -> Delete from BOTH ACTIVE TABLE & DB MASTER
+      deleteFromDbMaster([bill]);
+
       await Promise.allSettled([
+        fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'DELETE_BILL_SYNC', ids, regNos, deletedBy: 'Billing Entry User' })
+        }),
         fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
           method: 'POST',
           headers,
@@ -1597,10 +1618,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       console.error("Backend delete call error:", err);
     }
 
-    // 4. Show success message
-    alert(`Bill "${displayNo}" permanently deleted from Master Table and SQL Database.`);
-    setSuccessMsg(`Bill "${displayNo}" permanently deleted from Master Table and SQL Database.`);
-    await fetchBills();
+    // 4. Center Screen Notification (நிகழ்வு B)
+    setSkippedDupNavInfo(null);
+    setError('');
+    setSuccessMsg(`பதிவு ACTIVE TABLE மற்றும் DB MASTER-லிருந்து நீக்கப்பட்டது (${displayNo})`);
+    await fetchBills(true);
     fetchNextId();
   };
 
@@ -3926,6 +3948,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setIsSidebarCollapsed(false);
         setShowBulkSuccessModal(false);
 
+        // Auto-save newly uploaded bills into DB MASTER (skips any already present)
+        autoSaveToDbMaster(payloadData);
+
         const actualInserted = typeof sqlSyncResult?.insertedCount === 'number' ? sqlSyncResult.insertedCount : totalUploaded;
         const actualSkipped = typeof sqlSyncResult?.skippedDuplicates === 'number' ? sqlSyncResult.skippedDuplicates : 0;
         const dupDashboard = sqlSyncResult?.duplicateMatch?.dashboard || 'Billing Entry';
@@ -4005,30 +4030,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <span>New Bill Details</span>
             </button>
             <button 
-              className={`bill-nav-item ${activeTab === 'MASTER_MERGED' ? 'active' : ''}`}
-              onClick={() => setActiveTab('MASTER_MERGED')}
-              title={isSidebarCollapsed ? "Master Table (Merged B1 + B4)" : ""}
-            >
-              <Layers size={20} style={{ flexShrink: 0 }} />
-              <span>Master Table (Merged)</span>
-            </button>
-            <button 
-              className={`bill-nav-item ${activeTab === 'MASTER_B1' ? 'active' : ''}`}
-              onClick={() => setActiveTab('MASTER_B1')}
-              title={isSidebarCollapsed ? "B1 Master Table (Assistant-1)" : ""}
-            >
-              <Database size={20} style={{ flexShrink: 0 }} />
-              <span>B1 Master Table</span>
-            </button>
-            <button 
-              className={`bill-nav-item ${activeTab === 'MASTER_B4' ? 'active' : ''}`}
-              onClick={() => setActiveTab('MASTER_B4')}
-              title={isSidebarCollapsed ? "B4 (CMCHIS) Master Table" : ""}
-            >
-              <Database size={20} style={{ flexShrink: 0 }} />
-              <span>B4 (CMCHIS) Master</span>
-            </button>
-            <button 
               className={`bill-nav-item ${activeTab === 'COMPANY_MASTER' ? 'active' : ''}`}
               onClick={() => setActiveTab('COMPANY_MASTER')}
               title={isSidebarCollapsed ? "Company Details" : ""}
@@ -4094,9 +4095,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '0.75rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0', paddingLeft: '1.5rem', paddingTop: '0.75rem', flexShrink: 0 }}>
               {[
                 { id: 'NEW_BILL', label: 'New Bill Entry' },
-                { id: 'MASTER_MERGED', label: 'Master Table (Merged)' },
-                { id: 'MASTER_B1', label: 'B1 Master Table' },
-                { id: 'MASTER_B4', label: 'B4 (CMCHIS) Master' },
                 { id: 'COMPANY_MASTER', label: 'Company Details' },
                 { id: 'DB_MASTER', label: 'DB Master (Auto Save)' },
               ].map((t) => (
