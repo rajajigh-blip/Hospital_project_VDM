@@ -2776,6 +2776,50 @@ export default function ManualTenderDashboard({
       const usableW = pageW - marginX * 2; // 198mm
       const trunc10 = (val) => String(val || '').trim().slice(0, 10);
 
+      const hasNonAscii = (str) => /[^\x00-\x7F]/.test(String(str || ''));
+
+      // High-DPI Canvas text renderer for 100% crisp Tamil Unicode & 90° vertical headers inside jsPDF
+      const renderCrispTextImage = ({
+        text,
+        widthMm,
+        heightMm,
+        fontSizePt = 9,
+        bold = true,
+        color = '#0f172a',
+        bgColor = null,
+        align = 'left',
+        rotate90 = false,
+      }) => {
+        const pxPerMm = 12; // ~300 DPI crisp vector-like clarity
+        const cw = Math.max(8, Math.round(widthMm * pxPerMm));
+        const ch = Math.max(8, Math.round(heightMm * pxPerMm));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        if (bgColor) {
+          ctx.fillStyle = bgColor;
+          ctx.fillRect(0, 0, cw, ch);
+        }
+        const pxFont = Math.round(fontSizePt * 0.352778 * pxPerMm);
+        ctx.font = `${bold ? 'bold ' : ''}${pxFont}px "Nirmala UI", "Noto Sans Tamil", "Latha", Arial, sans-serif`;
+        ctx.fillStyle = color;
+        ctx.textBaseline = 'middle';
+        if (rotate90) {
+          ctx.save();
+          ctx.translate(cw / 2, ch / 2);
+          ctx.rotate(-Math.PI / 2);
+          ctx.textAlign = 'center';
+          ctx.fillText(String(text || ''), 0, 0, ch - 8);
+          ctx.restore();
+        } else {
+          ctx.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
+          const xPos = align === 'center' ? cw / 2 : align === 'right' ? cw - 4 : 4;
+          ctx.fillText(String(text || ''), xPos, ch / 2, cw - 8);
+        }
+        return canvas.toDataURL('image/png');
+      };
+
       const drawOfficialPageHeader = (sectionLabel) => {
         // Navy Blue Hospital Banner
         doc.setFillColor(5, 46, 92);
@@ -2794,15 +2838,22 @@ export default function ManualTenderDashboard({
         doc.setFontSize(9.5);
         doc.text(`COMPARATIVE STATEMENT  |  ${sectionLabel}`, pageW / 2, 19.8, { align: 'center' });
 
-        // Compact Metadata Strip
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.6);
+        // Compact Metadata Strip (rendered via HiDPI Canvas so Tamil Ward/Ref names like "பொதுப்பிரிவு" render 100% crisply!)
         const refLine = `Ref: ${currentManualRecord.referenceNo || ''}  |  Ward: ${currentManualRecord.wardName || ''}  |  Period: ${currentManualRecord.periodFromDate || ''} to ${currentManualRecord.periodToDate || ''}`;
         const dateLine = `Call: ${currentManualRecord.quotationDate || ''}  |  Last: ${currentManualRecord.lastDateForReceipt || ''}  |  CS/Open: ${currentManualRecord.comparativeDate || ''}  |  Items: ${rows.length}  |  Companies: ${comps.length}`;
-        doc.text(refLine, marginX, 25.2);
+        if (hasNonAscii(refLine)) {
+          const refImg = renderCrispTextImage({ text: refLine, widthMm: usableW, heightMm: 4.5, fontSizePt: 8.2, bold: true, color: '#0f172a', align: 'left' });
+          doc.addImage(refImg, 'PNG', marginX, 22.4, usableW, 4.5);
+        } else {
+          doc.setTextColor(15, 23, 42);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.8);
+          doc.text(refLine, marginX, 25.2);
+        }
+        doc.setTextColor(15, 23, 42);
         doc.setFont('helvetica', 'normal');
-        doc.text(dateLine, marginX, 28.8);
+        doc.setFontSize(7.6);
+        doc.text(dateLine, marginX, 29.2);
       };
 
       const renderVerticalHeaderTable = ({ sectionLabel, headers, bodyRows, colWidths, isFirstSection }) => {
@@ -2810,11 +2861,28 @@ export default function ManualTenderDashboard({
           doc.addPage();
         }
         const verticalHeaderHeight = 32; // Tall enough for 10 bold vertical chars
+        // Pre-render each 90° vertical header cell as a crisp HiDPI PNG (handles both English & Tamil cleanly with zero clipping!)
+        const headerImages = headers.map((hLabel, idx) =>
+          renderCrispTextImage({
+            text: trunc10(hLabel),
+            widthMm: Math.max(8, colWidths[idx] - 0.5),
+            heightMm: verticalHeaderHeight - 0.6,
+            fontSizePt: 9.5,
+            bold: true,
+            color: '#ffffff',
+            bgColor: '#052e5c',
+            rotate90: true,
+          })
+        );
+
+        // Track original Tamil cell texts so we can draw them crisply via Canvas if any cell contains Tamil Unicode
+        const bodyDisplayRows = bodyRows.map((r) => r.map((v) => (hasNonAscii(v) ? '' : v)));
+
         autoTable(doc, {
-          startY: 31,
-          margin: { left: marginX, right: marginX, top: 31, bottom: 10 },
-          head: [headers.map(() => '')], // Custom 90° vertical text drawn in didDrawCell
-          body: bodyRows,
+          startY: 31.5,
+          margin: { left: marginX, right: marginX, top: 31.5, bottom: 10 },
+          head: [headers.map(() => '')],
+          body: bodyDisplayRows,
           theme: 'grid',
           showHead: 'everyPage',
           styles: {
@@ -2854,14 +2922,24 @@ export default function ManualTenderDashboard({
           },
           didDrawCell: (data) => {
             if (data.section === 'head') {
-              const rawLabel = trunc10(headers[data.column.index] || '');
-              if (!rawLabel) return;
-              const cx = data.cell.x + data.cell.width / 2 + 1.3;
-              const cy = data.cell.y + data.cell.height - 2.2;
-              doc.setTextColor(255, 255, 255);
-              doc.setFont('helvetica', 'bold');
-              doc.setFontSize(9.5);
-              doc.text(rawLabel, cx, cy, { angle: 90, align: 'left' });
+              const img = headerImages[data.column.index];
+              if (img) {
+                doc.addImage(img, 'PNG', data.cell.x + 0.25, data.cell.y + 0.3, data.cell.width - 0.5, data.cell.height - 0.6);
+              }
+            } else if (data.section === 'body') {
+              const origVal = bodyRows[data.row.index]?.[data.column.index];
+              if (hasNonAscii(origVal)) {
+                const cellImg = renderCrispTextImage({
+                  text: String(origVal),
+                  widthMm: Math.max(6, data.cell.width - 1),
+                  heightMm: Math.max(4, data.cell.height - 0.8),
+                  fontSizePt: 8.2,
+                  bold: true,
+                  color: '#0f172a',
+                  align: isFirstSection && data.column.index === 1 ? 'left' : 'center',
+                });
+                doc.addImage(cellImg, 'PNG', data.cell.x + 0.5, data.cell.y + 0.4, data.cell.width - 1, data.cell.height - 0.8);
+              }
             }
           },
         });
