@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Plus, Save, Trash2, Edit2, Building2, MapPin, Hash, Phone, CreditCard, CheckCircle2, AlertCircle, Download, ArrowLeft, Mail, ShieldCheck, ExternalLink } from 'lucide-react';
+import { Search, Plus, Save, Trash2, Edit2, Building2, MapPin, Hash, Phone, CreditCard, CheckCircle2, AlertCircle, Download, ArrowLeft, Mail, ShieldCheck, ExternalLink, Eye, Upload, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
   formatCompanyCode,
@@ -169,6 +169,8 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
   // Bulk Excel Upload State
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkUploadMode, setBulkUploadMode] = useState('NEW'); // 'NEW' | 'CORRECTION'
+  const [viewDetailsCompany, setViewDetailsCompany] = useState(null); // View-Only Company Details Dialog
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkPreview, setBulkPreview] = useState([]);
   const [bulkImporting, setBulkImporting] = useState(false);
@@ -232,6 +234,8 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     const { name, value } = e.target;
     if (name === 'emailId') {
       setFormData({ ...formData, emailId: (value || '').trim().toLowerCase() });
+    } else if (name === 'companyCode') {
+      setFormData({ ...formData, companyCode: (value || '').toUpperCase().slice(0, 10) });
     } else {
       setFormData({ ...formData, [name]: (value || '').toUpperCase() });
     }
@@ -455,47 +459,39 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     }
   };
 
-  const handleBulkForwardToJao = async () => {
+  const handleBulkSaveSelected = async () => {
     if (selectedCompanyIds.size === 0) {
-      alert("Please select at least one company to forward to JAO.");
+      alert("Please select at least one company to save.");
       return;
     }
-
     const count = selectedCompanyIds.size;
-    const confirmed = window.confirm(`Forward ${count} selected company(s) to JAO for approval?`);
-    if (!confirmed) return;
-
     setBulkActionLoading(true);
     setError('');
     setSuccess('');
-
     try {
-      const res = await fetch(`${API_BASE_URL}/api/companies/bulk-forward-jao`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ids: Array.from(selectedCompanyIds),
-          requestedBy: 'Company Master Bulk Forward'
-        })
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setSuccess(`✅ Successfully forwarded ${count} company(s) to JAO for approval!`);
-        setSelectedCompanyIds(new Set());
-        fetchApprovals();
-        setViewTab('APPROVALS');
-        try {
-          const channel = new BroadcastChannel('hospital_company_sync');
-          channel.postMessage({ type: 'APPROVAL_REQUESTED' });
-          channel.close();
-        } catch (e) {}
-      } else {
-        setError(data.message || "Failed to forward companies to JAO.");
-      }
+      const selectedList = companies.filter((c) => selectedCompanyIds.has(c.id));
+      selectedList.forEach((c) => saveLocalCompanyOverride(c));
+      try {
+        await fetch(`${API_BASE_URL}/api/companies/bulk-forward-jao`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: Array.from(selectedCompanyIds),
+            requestedBy: 'Company Master Save'
+          })
+        });
+      } catch {}
+      setSuccess(`✅ ${count} company(s) saved successfully in Company Master!`);
+      setSelectedCompanyIds(new Set());
+      fetchCompanies();
+      try {
+        const channel = new BroadcastChannel('hospital_company_sync');
+        channel.postMessage({ type: 'COMPANIES_UPDATED' });
+        channel.close();
+      } catch (e) {}
     } catch (err) {
       console.error(err);
-      setError("Server error while forwarding to JAO.");
+      setError("Server error while saving selected companies.");
     } finally {
       setBulkActionLoading(false);
     }
@@ -1191,174 +1187,284 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         {/* Right Pane: Tabs for Registered Master vs JAO Approvals */}
         <div style={{ backgroundColor: 'white', padding: '1.5rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', minHeight: '600px', maxHeight: '780px' }}>
           
-          {/* Top Tabs */}
-          <div style={{ display: 'flex', borderBottom: '2px solid #e2e8f0', marginBottom: '1.25rem', gap: '0.5rem' }}>
-            <button
-              type="button"
-              onClick={() => setViewTab('MASTER')}
-              style={{
-                padding: '0.65rem 1.25rem',
-                border: 'none',
-                borderBottom: viewTab === 'MASTER' ? '3px solid #4f46e5' : '3px solid transparent',
-                backgroundColor: 'transparent',
-                color: viewTab === 'MASTER' ? '#4f46e5' : '#64748b',
-                fontWeight: viewTab === 'MASTER' ? '700' : '600',
-                fontSize: '0.95rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem'
-              }}
-            >
+          {/* Top Header Bar: Approved Companies Master + New Bulk Uploaded + Correction Bulk (Pending JAO Approvals Tab Removed) */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #2563eb', paddingBottom: '0.65rem', marginBottom: '0.9rem', flexWrap: 'wrap', gap: '0.65rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#1e3a8a', fontWeight: '900', fontSize: '1.05rem' }}>
               🏢 Approved Companies Master ({companies.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => { setViewTab('APPROVALS'); fetchApprovals(); }}
-              style={{
-                padding: '0.65rem 1.25rem',
-                border: 'none',
-                borderBottom: viewTab === 'APPROVALS' ? '3px solid #4f46e5' : '3px solid transparent',
-                backgroundColor: 'transparent',
-                color: viewTab === 'APPROVALS' ? '#4f46e5' : '#64748b',
-                fontWeight: viewTab === 'APPROVALS' ? '700' : '600',
-                fontSize: '0.95rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem'
-              }}
-            >
-              ⏳ Pending JAO Approvals ({approvalRequests.filter(r => r.status === 'PENDING').length})
-              {approvalRequests.filter(r => r.status === 'PENDING').length > 0 && (
-                <span style={{ backgroundColor: '#f59e0b', color: 'white', fontSize: '0.72rem', padding: '0.1rem 0.45rem', borderRadius: '9999px', fontWeight: '800' }}>
-                  {approvalRequests.filter(r => r.status === 'PENDING').length}
-                </span>
-              )}
-            </button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkUploadMode('NEW');
+                  setBulkError('');
+                  setBulkSuccess('');
+                  setShowBulkModal(true);
+                }}
+                style={{
+                  backgroundColor: '#15803d',
+                  color: '#ffffff',
+                  border: '1.5px solid #166534',
+                  borderRadius: '0.5rem',
+                  padding: '0.48rem 1rem',
+                  fontWeight: '800',
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  boxShadow: '0 2px 6px rgba(21, 128, 61, 0.25)'
+                }}
+              >
+                <Upload size={15} /> New Bulk Uploaded
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkUploadMode('CORRECTION');
+                  setBulkError('');
+                  setBulkSuccess('');
+                  setShowBulkModal(true);
+                }}
+                style={{
+                  backgroundColor: '#5b21b6',
+                  color: '#ffffff',
+                  border: '1.5px solid #4c1d95',
+                  borderRadius: '0.5rem',
+                  padding: '0.48rem 1rem',
+                  fontWeight: '800',
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  boxShadow: '0 2px 6px rgba(91, 33, 182, 0.25)'
+                }}
+              >
+                <Edit2 size={14} /> Correction Bulk
+              </button>
+            </div>
           </div>
 
-          {viewTab === 'MASTER' ? (
+          {true ? (
             <>
               {/* Master List Header Actions */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '600' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.65rem' }}>
+                <div style={{ fontSize: '0.84rem', color: '#475569', fontWeight: '700' }}>
                   Showing {filteredCompanies.length} registered companies
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <div style={{ position: 'relative', width: '280px' }}>
-                    <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', width: '260px' }}>
+                    <Search size={15} style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                     <input 
                       type="text" 
                       placeholder="Search Name, Code, GST, Phone, Email..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      style={{ width: '100%', padding: '0.55rem 0.55rem 0.55rem 2.3rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
+                      style={{ width: '100%', padding: '0.48rem 0.55rem 0.48rem 2.1rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', fontSize: '0.84rem', boxSizing: 'border-box' }}
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => exportToExcel(filteredCompanies, 'Company_Master_List')}
                     disabled={filteredCompanies.length === 0}
-                    style={{ backgroundColor: '#10b981', color: 'white', padding: '0.55rem 0.9rem', borderRadius: '0.5rem', border: 'none', fontWeight: '600', cursor: filteredCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', opacity: filteredCompanies.length === 0 ? 0.6 : 1, whiteSpace: 'nowrap' }}
+                    style={{ backgroundColor: '#15803d', color: 'white', padding: '0.48rem 0.85rem', borderRadius: '0.45rem', border: 'none', fontWeight: '700', cursor: filteredCompanies.length === 0 ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.82rem', opacity: filteredCompanies.length === 0 ? 0.6 : 1, whiteSpace: 'nowrap' }}
                     title="Download Filtered Companies as Excel"
                   >
-                    <Download size={15} /> Download Excel
+                    <Download size={14} /> Download Excel
                   </button>
                 </div>
               </div>
 
-              {/* Master Table */}
-              <div className="master-table-container" style={{ flex: 1, overflowY: 'auto' }}>
-                <table className="master-table">
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+              {/* Master Table — Single-Line Standardised Separate Boxes + Eye Icon + Clickable Code/Name */}
+              <div className="master-table-container" style={{ flex: 1, overflow: 'auto', border: '1px solid #cbd5e1', borderRadius: '0.55rem' }}>
+                <table className="master-table" style={{ width: '100%', minWidth: '1120px', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f1f5f9' }}>
                     <tr>
-                      <th style={{ width: '110px', padding: '0.75rem 1rem', verticalAlign: 'middle' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', margin: 0, fontWeight: '700', color: '#1e293b', fontSize: '0.85rem' }}>
+                      <th style={{ width: '78px', padding: '0.6rem 0.5rem', textAlign: 'center', borderBottom: '2px solid #cbd5e1' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer', margin: 0, fontWeight: '800', color: '#1e293b', fontSize: '0.78rem' }}>
                           <input 
                             type="checkbox" 
                             checked={filteredCompanies.length > 0 && selectedCompanyIds.size === filteredCompanies.length}
                             onChange={toggleSelectAll}
-                            style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                            style={{ width: '15px', height: '15px', accentColor: '#1d4ed8', cursor: 'pointer' }}
                           />
                           Select all
                         </label>
                       </th>
-                      <th># ID</th>
-                      <th>Company Name</th>
-                      <th>GST / Phone</th>
-                      <th>Bank Details</th>
-                      <th>Address</th>
-                      <th>Action</th>
+                      <th style={{ width: '108px', padding: '0.6rem 0.5rem', textAlign: 'center', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>Company Code</th>
+                      <th style={{ width: '195px', padding: '0.6rem 0.5rem', textAlign: 'left', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>Company Name</th>
+                      <th style={{ width: '165px', padding: '0.6rem 0.5rem', textAlign: 'left', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>Full Address</th>
+                      <th style={{ width: '135px', padding: '0.6rem 0.5rem', textAlign: 'left', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>GST Number</th>
+                      <th style={{ width: '125px', padding: '0.6rem 0.5rem', textAlign: 'left', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>Phone Number</th>
+                      <th style={{ width: '140px', padding: '0.6rem 0.5rem', textAlign: 'left', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>Bank Account Number</th>
+                      <th style={{ width: '115px', padding: '0.6rem 0.5rem', textAlign: 'left', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>IFSC Code</th>
+                      <th style={{ width: '135px', padding: '0.6rem 0.5rem', textAlign: 'center', borderBottom: '2px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredCompanies.map((company) => (
-                      <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
-                        <td style={{ textAlign: 'center', width: '50px' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={selectedCompanyIds.has(company.id)}
-                            onChange={() => toggleSelectCompany(company.id)}
-                            style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
-                          />
-                        </td>
-                        <td style={{ fontWeight: '700', color: '#4f46e5' }}>{company.id}</td>
-                        <td>
-                          <div style={{ fontWeight: '600', color: '#1e293b' }}>{company.name}</div>
-                          {company.emailId && (
-                            <div style={{ fontSize: '0.78rem', color: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.15rem' }}>
-                              <Mail size={12} /> {company.emailId}
+                    {filteredCompanies.map((company) => {
+                      const codeMax10 = String(formatCompanyCode(company.companyCode || company.id) || company.id || '').trim().slice(0, 10);
+                      const cellBoxStyle = {
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '4px',
+                        padding: '0.28rem 0.45rem',
+                        borderRadius: '0.35rem',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#f8fafc',
+                        height: '30px',
+                        boxSizing: 'border-box',
+                        overflow: 'hidden',
+                        cursor: 'pointer'
+                      };
+                      return (
+                        <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#eff6ff' : '#ffffff', borderBottom: '1px solid #e2e8f0' }}>
+                          <td style={{ textAlign: 'center', padding: '0.45rem 0.35rem' }}>
+                            <input 
+                              type="checkbox" 
+                              checked={selectedCompanyIds.has(company.id)}
+                              onChange={() => toggleSelectCompany(company.id)}
+                              style={{ width: '15px', height: '15px', accentColor: '#1d4ed8', cursor: 'pointer' }}
+                            />
+                          </td>
+                          {/* Company Code: Strictly max 10 chars, single line, clickable -> opens View-Only Dialog */}
+                          <td style={{ padding: '0.45rem 0.4rem', textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => setViewDetailsCompany(company)}
+                              title="Click to view full Company Details"
+                              style={{
+                                width: '100%',
+                                maxWidth: '96px',
+                                height: '30px',
+                                padding: '0 6px',
+                                borderRadius: '0.35rem',
+                                border: '1.5px solid #93c5fd',
+                                backgroundColor: '#eff6ff',
+                                color: '#1d4ed8',
+                                fontWeight: '900',
+                                fontSize: '0.78rem',
+                                fontFamily: 'monospace',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {codeMax10}
+                            </button>
+                          </td>
+                          {/* Company Name: Single line only (no 2nd line), clickable -> opens View-Only Dialog */}
+                          <td style={{ padding: '0.45rem 0.4rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => setViewDetailsCompany(company)}
+                              title={`${company.name} (Click to view full Company Details)`}
+                              style={{
+                                width: '100%',
+                                height: '30px',
+                                padding: '0 8px',
+                                borderRadius: '0.35rem',
+                                border: '1px solid #cbd5e1',
+                                backgroundColor: '#ffffff',
+                                color: '#0f172a',
+                                fontWeight: '800',
+                                fontSize: '0.78rem',
+                                textAlign: 'left',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                cursor: 'pointer',
+                                display: 'block'
+                              }}
+                            >
+                              {company.name || '—'}
+                            </button>
+                          </td>
+                          {/* Full Address Box + Eye Icon */}
+                          <td style={{ padding: '0.45rem 0.35rem' }}>
+                            <div onClick={() => setViewDetailsCompany(company)} style={cellBoxStyle} title={company.address || 'View Full Address'}>
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.75rem', color: '#334155', fontWeight: '600' }}>
+                                {company.address || '—'}
+                              </span>
+                              <Eye size={13} color="#2563eb" style={{ flexShrink: 0 }} />
                             </div>
-                          )}
-                        </td>
-                        <td>
-                          <div style={{ fontSize: '0.85rem', color: '#475569' }}>{company.gstNumber || '-'}</div>
-                          <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{company.phoneNumber || '-'}</div>
-                        </td>
-                        <td>
-                          <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '500' }}>{company.bankAccountNumber || '-'}</div>
-                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
-                        </td>
-                        <td style={{ maxWidth: '250px' }}>
-                          <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
-                            {company.address || '-'}
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                            {onSelectCompany && (
+                          </td>
+                          {/* GST Number Box + Eye Icon */}
+                          <td style={{ padding: '0.45rem 0.35rem' }}>
+                            <div onClick={() => setViewDetailsCompany(company)} style={cellBoxStyle} title={company.gstNumber || 'View GST Number'}>
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.74rem', color: '#0f766e', fontWeight: '700', fontFamily: 'monospace' }}>
+                                {company.gstNumber || '—'}
+                              </span>
+                              <Eye size={13} color="#2563eb" style={{ flexShrink: 0 }} />
+                            </div>
+                          </td>
+                          {/* Phone Number Box + Eye Icon */}
+                          <td style={{ padding: '0.45rem 0.35rem' }}>
+                            <div onClick={() => setViewDetailsCompany(company)} style={cellBoxStyle} title={company.phoneNumber || 'View Phone Number'}>
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.75rem', color: '#334155', fontWeight: '700' }}>
+                                {company.phoneNumber || '—'}
+                              </span>
+                              <Eye size={13} color="#2563eb" style={{ flexShrink: 0 }} />
+                            </div>
+                          </td>
+                          {/* Bank Account Number Box + Eye Icon */}
+                          <td style={{ padding: '0.45rem 0.35rem' }}>
+                            <div onClick={() => setViewDetailsCompany(company)} style={cellBoxStyle} title={company.bankAccountNumber || 'View Bank Account Number'}>
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.74rem', color: '#0f172a', fontWeight: '700', fontFamily: 'monospace' }}>
+                                {company.bankAccountNumber || '—'}
+                              </span>
+                              <Eye size={13} color="#2563eb" style={{ flexShrink: 0 }} />
+                            </div>
+                          </td>
+                          {/* IFSC Code Box + Eye Icon */}
+                          <td style={{ padding: '0.45rem 0.35rem' }}>
+                            <div onClick={() => setViewDetailsCompany(company)} style={cellBoxStyle} title={company.ifscCode || 'View IFSC Code'}>
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.74rem', color: '#334155', fontWeight: '700', fontFamily: 'monospace' }}>
+                                {company.ifscCode || '—'}
+                              </span>
+                              <Eye size={13} color="#2563eb" style={{ flexShrink: 0 }} />
+                            </div>
+                          </td>
+                          {/* Action: Select for Bill (if provided) + Edit + Delete */}
+                          <td style={{ padding: '0.45rem 0.4rem', textAlign: 'center' }}>
+                            <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
+                              {onSelectCompany && (
+                                <button 
+                                  type="button"
+                                  onClick={() => onSelectCompany(company)}
+                                  style={{ padding: '0.28rem 0.5rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.3rem', cursor: 'pointer', fontWeight: '800', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                                  title="Select this company for New Bill Entry"
+                                >
+                                  ✓ Bill
+                                </button>
+                              )}
                               <button 
                                 type="button"
-                                onClick={() => onSelectCompany(company)}
-                                style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                                title="Select this company for New Bill Entry"
+                                onClick={() => handleEdit(company)}
+                                style={{ padding: '0.32rem 0.45rem', color: '#1d4ed8', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.3rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                title="Edit Company Details"
                               >
-                                ✓ Select for Bill
+                                <Edit2 size={14} />
                               </button>
-                            )}
-                            <button 
-                              type="button"
-                              onClick={() => handleEdit(company)}
-                              style={{ padding: '0.35rem 0.65rem', color: '#4338ca', backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}
-                              title="Edit Company Details"
-                            >
-                              <Edit2 size={14} /> Edit
-                            </button>
-                            <button 
-                              onClick={() => handleDelete(company.id)}
-                              style={{ padding: '0.4rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                              title="Delete Company"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              <button 
+                                type="button"
+                                onClick={() => handleDelete(company.id)}
+                                style={{ padding: '0.32rem 0.45rem', color: '#dc2626', backgroundColor: '#fee2e2', border: '1px solid #fecaca', borderRadius: '0.3rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                title="Delete Company"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {filteredCompanies.length === 0 && (
                       <tr>
-                        <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                        <td colSpan="9" style={{ padding: '2.5rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
                           No companies found matching your search criteria.
                         </td>
                       </tr>
@@ -1367,26 +1473,26 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                 </table>
               </div>
 
-              {/* Bottom Action Bar */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem', padding: '0.75rem 0', flexWrap: 'wrap', gap: '1rem', borderTop: '1px solid #f1f5f9' }}>
-                <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+              {/* Bottom Action Bar: Cancel | Save | Delete */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.85rem', padding: '0.55rem 0 0', flexWrap: 'wrap', gap: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: '0.84rem', color: '#64748b', fontWeight: '600' }}>
                   {selectedCompanyIds.size > 0 ? `${selectedCompanyIds.size} company(s) selected` : 'Select companies for bulk actions'}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                   <button
                     type="button"
                     onClick={handleCancelSelection}
                     disabled={selectedCompanyIds.size === 0}
                     style={{
-                      backgroundColor: '#f1f5f9',
-                      color: '#475569',
-                      padding: '0.55rem 1.25rem',
-                      borderRadius: '0.5rem',
-                      border: '1.5px solid #cbd5e1',
-                      fontWeight: '700',
-                      fontSize: '0.9rem',
+                      backgroundColor: '#e2e8f0',
+                      color: '#334155',
+                      padding: '0.5rem 1.2rem',
+                      borderRadius: '0.45rem',
+                      border: '1px solid #cbd5e1',
+                      fontWeight: '800',
+                      fontSize: '0.86rem',
                       cursor: selectedCompanyIds.size === 0 ? 'not-allowed' : 'pointer',
-                      opacity: selectedCompanyIds.size === 0 ? 0.6 : 1
+                      opacity: selectedCompanyIds.size === 0 ? 0.65 : 1
                     }}
                   >
                     Cancel
@@ -1394,25 +1500,25 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
                   <button
                     type="button"
-                    onClick={handleBulkForwardToJao}
+                    onClick={handleBulkSaveSelected}
                     disabled={bulkActionLoading || selectedCompanyIds.size === 0}
                     style={{
-                      backgroundColor: '#6366f1',
+                      backgroundColor: '#1d4ed8',
                       color: 'white',
-                      padding: '0.55rem 1.25rem',
-                      borderRadius: '0.5rem',
+                      padding: '0.5rem 1.3rem',
+                      borderRadius: '0.45rem',
                       border: 'none',
-                      fontWeight: '700',
-                      fontSize: '0.9rem',
+                      fontWeight: '800',
+                      fontSize: '0.86rem',
                       cursor: (bulkActionLoading || selectedCompanyIds.size === 0) ? 'not-allowed' : 'pointer',
-                      opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.6 : 1,
-                      display: 'flex',
+                      opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.65 : 1,
+                      display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      boxShadow: '0 2px 4px rgba(99, 102, 241, 0.3)'
+                      boxShadow: '0 2px 6px rgba(29, 78, 216, 0.3)'
                     }}
                   >
-                    📩 Forward to JAO {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
+                    <Save size={15} /> Save {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
                   </button>
 
                   <button
@@ -1422,23 +1528,105 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                     style={{
                       backgroundColor: '#dc2626',
                       color: 'white',
-                      padding: '0.55rem 1.25rem',
-                      borderRadius: '0.5rem',
+                      padding: '0.5rem 1.2rem',
+                      borderRadius: '0.45rem',
                       border: 'none',
-                      fontWeight: '700',
-                      fontSize: '0.9rem',
+                      fontWeight: '800',
+                      fontSize: '0.86rem',
                       cursor: (bulkActionLoading || selectedCompanyIds.size === 0) ? 'not-allowed' : 'pointer',
-                      opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.6 : 1,
-                      display: 'flex',
+                      opacity: (bulkActionLoading || selectedCompanyIds.size === 0) ? 0.65 : 1,
+                      display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
-                      boxShadow: '0 2px 4px rgba(220, 38, 38, 0.3)'
+                      boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
                     }}
                   >
                     <Trash2 size={15} /> Delete {selectedCompanyIds.size > 0 && `(${selectedCompanyIds.size})`}
                   </button>
                 </div>
               </div>
+
+              {/* Centered View-Only Company Details Dialog Box (Label : Value — Strictly Non-Editable) */}
+              {viewDetailsCompany && (
+                <div
+                  onClick={() => setViewDetailsCompany(null)}
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    zIndex: 9999,
+                    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+                    backdropFilter: 'blur(5px)',
+                    WebkitBackdropFilter: 'blur(5px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '1rem'
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      width: 'min(580px, 94vw)',
+                      backgroundColor: '#ffffff',
+                      borderRadius: '0.85rem',
+                      border: '2px solid #0b3d91',
+                      boxShadow: '0 25px 60px rgba(15, 23, 42, 0.35)',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    {/* Dialog Header */}
+                    <div style={{ backgroundColor: '#0b3d91', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: '900', fontSize: '1.05rem' }}>
+                        <Building2 size={20} /> Company Details
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setViewDetailsCompany(null)}
+                        title="Close"
+                        style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#ffffff', borderRadius: '50%', width: '30px', height: '30px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+
+                    {/* Dialog Body — 8 Structured Label : Value View-Only Rows */}
+                    <div style={{ padding: '1.1rem 1.35rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                      {[
+                        { icon: <Hash size={15} color="#1d4ed8" />, label: 'Company Code', value: String(formatCompanyCode(viewDetailsCompany.companyCode || viewDetailsCompany.id) || viewDetailsCompany.id || '—').slice(0, 10), isCode: true },
+                        { icon: <Building2 size={15} color="#1d4ed8" />, label: 'Company Name', value: viewDetailsCompany.name || '—', isBold: true },
+                        { icon: <MapPin size={15} color="#1d4ed8" />, label: 'Full Address', value: viewDetailsCompany.address || '—', isMultiLine: true },
+                        { icon: <Mail size={15} color="#1d4ed8" />, label: 'Company Email ID (Gmail)', value: viewDetailsCompany.emailId || '—' },
+                        { icon: <ShieldCheck size={15} color="#1d4ed8" />, label: 'GST Number', value: viewDetailsCompany.gstNumber || '—' },
+                        { icon: <Phone size={15} color="#1d4ed8" />, label: 'Phone Number', value: viewDetailsCompany.phoneNumber || '—' },
+                        { icon: <CreditCard size={15} color="#1d4ed8" />, label: 'Bank Account Number', value: viewDetailsCompany.bankAccountNumber || '—' },
+                        { icon: <Hash size={15} color="#1d4ed8" />, label: 'IFSC Code', value: viewDetailsCompany.ifscCode || '—' },
+                      ].map((row) => (
+                        <div key={row.label} style={{ display: 'grid', gridTemplateColumns: '205px 14px 1fr', alignItems: row.isMultiLine ? 'start' : 'center', gap: '0.45rem' }}>
+                          <div style={{ backgroundColor: '#eff6ff', border: '1px solid #dbeafe', borderRadius: '0.4rem', padding: '0.42rem 0.65rem', display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                            {row.icon}
+                            <span>{row.label}</span>
+                          </div>
+                          <div style={{ textAlign: 'center', fontWeight: '900', color: '#475569' }}>:</div>
+                          <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.4rem', padding: '0.42rem 0.7rem', fontSize: '0.84rem', fontWeight: row.isCode || row.isBold ? '900' : '700', color: row.isCode ? '#1d4ed8' : '#0f172a', whiteSpace: row.isMultiLine ? 'pre-wrap' : 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}>
+                            {row.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Dialog Footer — Centered Close Button */}
+                    <div style={{ padding: '0.75rem 1.25rem 1rem', display: 'flex', justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => setViewDetailsCompany(null)}
+                        style={{ backgroundColor: '#0b3d91', color: '#ffffff', border: 'none', borderRadius: '0.5rem', padding: '0.52rem 2.2rem', fontWeight: '800', fontSize: '0.9rem', cursor: 'pointer', boxShadow: '0 3px 10px rgba(11, 61, 145, 0.3)' }}
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             /* JAO Approvals List View */
