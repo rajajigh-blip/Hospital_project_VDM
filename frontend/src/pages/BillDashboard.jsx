@@ -816,13 +816,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const isBillForwardedOrCompleted = React.useCallback((b, extraForwardedSet = null) => {
     if (!b) return false;
     const regKey = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
-    const idKey = b.id != null ? String(b.id).trim().toUpperCase() : '';
     const st = String(b.billStatus || b.status || '').toUpperCase();
     const stg = String(b.currentStage || '').toUpperCase();
     const pp = String(b.pendingPaid || '').toUpperCase();
 
     if (st === 'PAID_CLOSED' || pp === 'PAID' || stg === 'PAID_CLOSED') return true;
-    if (extraForwardedSet && ((regKey && extraForwardedSet.has(regKey)) || (idKey && extraForwardedSet.has(idKey)))) {
+    // IMPORTANT: Match ONLY by billRegisterNo (NEVER by numeric row id, because a1/a4 and new_bill_details have separate auto-increment id sequences!)
+    if (extraForwardedSet && regKey && extraForwardedSet.has(regKey)) {
       return true;
     }
     if (['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'OS', 'JAO'].includes(stg)) {
@@ -900,11 +900,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const map = new Map();
     const isServerRecord = (b) => b && (typeof b.id === 'number' || (typeof b.id === 'string' && !b.id.startsWith('bill_') && !b.id.startsWith('local_')));
 
-    let directFwdSet = new Set(forwardedRegNosSet);
-    try {
-      const rawFwd = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
-      if (Array.isArray(rawFwd)) rawFwd.forEach(x => directFwdSet.add(String(x).trim().toUpperCase()));
-    } catch (e) {}
+    const directFwdSet = new Set(forwardedRegNosSet);
 
     (bills || []).forEach(b => { 
       if (!b || isGloballyDeletedBill(b)) return;
@@ -941,11 +937,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   // Separate Forwarded Bills list for Forwarded Bills Report & Dashboard Count verification
   const forwardedBillsList = React.useMemo(() => {
-    let directFwdSet = new Set(forwardedRegNosSet);
-    try {
-      const rawFwd = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
-      if (Array.isArray(rawFwd)) rawFwd.forEach(x => directFwdSet.add(String(x).trim().toUpperCase()));
-    } catch (e) {}
+    const directFwdSet = new Set(forwardedRegNosSet);
 
     return (allBills || []).filter(b => {
       if (!b || isGloballyDeletedBill(b)) return false;
@@ -1803,14 +1795,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const sqlPool = [];
       let pgMasterCount = 0;
       const forwardedRegSet = new Set();
-      try {
-        const rawLocalFwd = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
-        if (Array.isArray(rawLocalFwd)) {
-          rawLocalFwd.forEach(x => {
-            if (x) forwardedRegSet.add(String(x).trim().toUpperCase());
-          });
-        }
-      } catch (e) {}
+      let syncSucceeded = false;
 
       let anyNetworkSuccess = false;
 
@@ -1818,23 +1803,36 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         anyNetworkSuccess = true;
         const syncData = await syncRes.value.json().catch(() => null);
         if (syncData) {
+          syncSucceeded = true;
           if (Array.isArray(syncData.allMasterBills)) {
             pgMasterCount = syncData.allMasterBills.length;
             sqlPool.push(...syncData.allMasterBills);
           }
+          // Track forwarded bills strictly by billRegisterNo (NEVER numeric table id)
           if (Array.isArray(syncData.a1Bills)) {
             syncData.a1Bills.forEach(ab => {
               if (ab && ab.billRegisterNo) forwardedRegSet.add(String(ab.billRegisterNo).trim().toUpperCase());
-              if (ab && ab.id) forwardedRegSet.add(String(ab.id).trim().toUpperCase());
             });
           }
           if (Array.isArray(syncData.a4Bills)) {
             syncData.a4Bills.forEach(ab => {
               if (ab && ab.billRegisterNo) forwardedRegSet.add(String(ab.billRegisterNo).trim().toUpperCase());
-              if (ab && ab.id) forwardedRegSet.add(String(ab.id).trim().toUpperCase());
             });
           }
         }
+      }
+
+      if (!syncSucceeded) {
+        try {
+          const rawLocalFwd = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
+          if (Array.isArray(rawLocalFwd)) {
+            rawLocalFwd.forEach(x => {
+              const s = String(x || '').trim().toUpperCase();
+              // Only keep real register numbers (ignore legacy bare numeric IDs)
+              if (s && s.includes('-')) forwardedRegSet.add(s);
+            });
+          }
+        } catch (e) {}
       }
 
       if (a1Res.status === 'fulfilled' && a1Res.value && a1Res.value.ok) {
@@ -1842,7 +1840,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         const a1Data = await a1Res.value.json().catch(() => []);
         extractBills(a1Data).forEach(ab => {
           if (ab && ab.billRegisterNo) forwardedRegSet.add(String(ab.billRegisterNo).trim().toUpperCase());
-          if (ab && ab.id) forwardedRegSet.add(String(ab.id).trim().toUpperCase());
         });
       }
 
@@ -3909,11 +3906,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           const freshFwdSet = new Set();
           (sqlSyncResult.a1Bills || []).forEach(ab => {
             if (ab?.billRegisterNo) freshFwdSet.add(String(ab.billRegisterNo).trim().toUpperCase());
-            if (ab?.id != null) freshFwdSet.add(String(ab.id).trim().toUpperCase());
           });
           (sqlSyncResult.a4Bills || []).forEach(ab => {
             if (ab?.billRegisterNo) freshFwdSet.add(String(ab.billRegisterNo).trim().toUpperCase());
-            if (ab?.id != null) freshFwdSet.add(String(ab.id).trim().toUpperCase());
           });
           setForwardedRegNosSet(freshFwdSet);
           setAllBills(sqlSyncResult.allMasterBills);
