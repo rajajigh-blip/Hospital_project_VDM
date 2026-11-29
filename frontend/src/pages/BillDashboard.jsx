@@ -516,7 +516,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [isValidated, setIsValidated] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [showBulkSuccessModal, setShowBulkSuccessModal] = useState(false);
-  const [showBulkWorkflowGuide, setShowBulkWorkflowGuide] = useState(true);
+  const [showBulkWorkflowGuide, setShowBulkWorkflowGuide] = useState(false);
+  const [activeBulkModal, setActiveBulkModal] = useState(null); // null | 'INVALID_RECORDS' | 'PREVIEW_TABLE'
   const [bulkBatchId, setBulkBatchId] = useState(null);
   const [bulkStagingFileName, setBulkStagingFileName] = useState('');
   const [bulkBatchTotalOriginal, setBulkBatchTotalOriginal] = useState(0);
@@ -1755,8 +1756,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
   };
 
-  const fetchBills = async () => {
-    if (isFetchingBillsRef.current) return;
+  const fetchBills = async (force = false) => {
+    if (isFetchingBillsRef.current && !force) return;
     isFetchingBillsRef.current = true;
     try {
       const timestamp = new Date().getTime();
@@ -3815,8 +3816,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         });
       }
 
-      await fetchBills();
+      await fetchBills(true);
       fetchNextId();
+      fetchCompanies();
       try {
         localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
         const syncBc = new BroadcastChannel('hospital_sync_channel');
@@ -3869,8 +3871,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setSuccessMsg(`✅ ${totalUploaded} valid bill(s) permanently uploaded! ⚠️ ${remainingRawRows.length} invalid record(s) are safely preserved below for correction & revalidation (Lost Records: 0).`);
       } else {
         clearBulkFile(null, true);
-        // Display success popup ONLY after all SQL Database insertions complete
-        setShowBulkSuccessModal(true);
+        setActiveBulkModal(null);
+        setBillSearchTerm('');
+        // Automatically close Bulk Upload Window & refresh Main Billing Dashboard so ALL uploaded bills display immediately
+        await fetchBills(true);
+        fetchNextId();
+        fetchCompanies();
+        setEntryMode('single');
+        setIsSidebarCollapsed(false);
+        setShowBulkSuccessModal(false);
+        setSuccessMsg(`✅ ${totalUploaded} பில்கள் வெற்றிகரமாக Database-ல் சேமிக்கப்பட்டு Main Billing Dashboard-ல் ஏற்றப்பட்டுள்ளன! (All ${totalUploaded} uploaded bills are now visible below.)`);
       }
     } catch (err) {
       setError(err.message || 'Could not connect to the server.');
@@ -3985,47 +3995,47 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
           {activeTab === 'NEW_BILL' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', height: '100%' }}>
-              {/* Top 8-Step Horizontal Workflow Banner when in Bulk Upload Mode */}
+              {/* Compact Top Tamil Workflow Banner (Step 4 Removed, 7 Steps Cleanly Ordered) */}
               {entryMode === 'bulk' && (
-                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.85rem 1.1rem', boxShadow: '0 2px 8px rgba(15, 23, 42, 0.06)', flexShrink: 0 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.65rem', paddingBottom: '0.5rem', borderBottom: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                      <span style={{ backgroundColor: '#0f2942', color: '#ffffff', padding: '0.3rem 0.85rem', borderRadius: '999px', fontWeight: '800', fontSize: '0.85rem', letterSpacing: '0.3px' }}>
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '0.65rem', overflow: 'hidden', boxShadow: '0 2px 6px rgba(15, 23, 42, 0.06)', flexShrink: 0 }}>
+                  <div style={{ backgroundColor: '#0b3558', color: '#ffffff', padding: '0.45rem 0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: '900', fontSize: '0.92rem', letterSpacing: '0.2px' }}>
                         Government Hospital Virudhachalam
                       </span>
-                      <span style={{ fontWeight: '900', fontSize: '0.98rem', color: '#1e3a8a' }}>
-                        Billing Entry – Bulk Bill Upload – <span style={{ color: '#d97706' }}>Workflow</span>
+                      <span style={{ color: '#94a3b8' }}>|</span>
+                      <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#fde047' }}>
+                        Billing Entry – Bulk Bill Upload (மொத்த பில் பதிவேற்றம்)
                       </span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                       <button
                         type="button"
-                        onClick={() => setShowBulkWorkflowGuide(prev => !prev)}
-                        style={{ padding: '0.3rem 0.7rem', borderRadius: '0.4rem', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: '700', fontSize: '0.76rem', cursor: 'pointer' }}
+                        onClick={() => { setEntryMode('single'); setIsSidebarCollapsed(false); setActiveBulkModal(null); setError(''); setSuccessMsg(''); }}
+                        style={{ padding: '0.26rem 0.7rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#0f172a', fontWeight: '800', fontSize: '0.75rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
                       >
-                        {showBulkWorkflowGuide ? 'Hide Process Flow & Guide' : 'Show Process Flow & Guide'}
+                        <ArrowLeft size={13} /> Back
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setEntryMode('single'); setIsSidebarCollapsed(false); setError(''); setSuccessMsg(''); }}
-                        style={{ padding: '0.3rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#334155', fontWeight: '700', fontSize: '0.76rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                        onClick={() => { setEntryMode('single'); setIsSidebarCollapsed(false); setActiveBulkModal(null); setError(''); setSuccessMsg(''); }}
+                        style={{ padding: '0.26rem 0.7rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: '800', fontSize: '0.75rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
                       >
-                        <ArrowLeft size={13} /> Back to Single Bill Entry
+                        <X size={13} /> Close
                       </button>
                     </div>
                   </div>
 
-                  {/* 8-Step Horizontal Workflow Bar */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(110px, 1fr))', gap: '0.4rem', overflowX: 'auto', paddingBottom: '0.2rem' }}>
+                  {/* 7-Step Compact Tamil Workflow Bar (Step 4 Download Sheet Removed) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(115px, 1fr))', gap: '0.35rem', overflowX: 'auto', padding: '0.45rem 0.65rem', backgroundColor: '#f8fafc' }}>
                     {[
-                      { step: 1, title: 'Login Hospital System', done: true, icon: '🖥️' },
-                      { step: 2, title: 'Billing Entry Menu', done: true, icon: '📋' },
-                      { step: 3, title: 'Click Bulk Bill Upload', done: true, icon: '☁️' },
-                      { step: 4, title: 'Download Bulk Sheet 2.0', done: Boolean(bulkFile), active: !bulkFile, icon: '📊', onClick: downloadTemplate },
-                      { step: 5, title: 'Fill Invoice Details', done: Boolean(bulkFile), active: !bulkFile, icon: '✏️' },
-                      { step: 6, title: 'Upload Excel File (Bulk)', done: Boolean(bulkFile), active: !bulkFile, icon: '📤', onClick: triggerBulkFileInput },
-                      { step: 7, title: 'Validate & Preview Records', done: Boolean(isValidated && validationSummary && validationSummary.errorRecords === 0 && validationSummary.validRecords > 0), active: Boolean(bulkFile), icon: '🔍' },
-                      { step: 8, title: 'Submit & Create Bills', done: showBulkSuccessModal, active: Boolean(isValidated && validationSummary && validationSummary.validRecords > 0 && validationSummary.errorRecords === 0), icon: '✅' }
+                      { step: 1, title: 'உள்நுழைவு (Login)', done: true },
+                      { step: 2, title: 'பில் பதிவு (Billing Entry)', done: true },
+                      { step: 3, title: 'மொத்த பதிவேற்றம் (Bulk)', done: true },
+                      { step: 4, title: 'விவரங்கள் நிரப்பு (Fill)', done: Boolean(bulkFile), active: !bulkFile },
+                      { step: 5, title: 'கோப்பு பதிவேற்று (Upload)', done: Boolean(bulkFile), active: !bulkFile, onClick: triggerBulkFileInput },
+                      { step: 6, title: 'சரிபார் & முன்னோட்டம்', done: Boolean(isValidated && validationSummary && validationSummary.errorRecords === 0 && validationSummary.validRecords > 0), active: Boolean(bulkFile) },
+                      { step: 7, title: 'பில்களைச் சமர்ப்பி', done: showBulkSuccessModal, active: Boolean(isValidated && validationSummary && validationSummary.validRecords > 0 && validationSummary.errorRecords === 0) }
                     ].map((s) => (
                       <div
                         key={s.step}
@@ -4033,19 +4043,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         style={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '0.4rem',
-                          padding: '0.45rem 0.55rem',
-                          borderRadius: '0.5rem',
+                          gap: '0.35rem',
+                          padding: '0.32rem 0.45rem',
+                          borderRadius: '0.45rem',
                           border: s.active ? '1.5px solid #2563eb' : (s.done ? '1.5px solid #86efac' : '1px solid #cbd5e1'),
-                          backgroundColor: s.active ? '#eff6ff' : (s.done ? '#f0fdf4' : '#f8fafc'),
+                          backgroundColor: s.active ? '#eff6ff' : (s.done ? '#dcfce7' : '#ffffff'),
                           cursor: s.onClick ? 'pointer' : 'default',
-                          transition: 'all 0.15s'
                         }}
                         title={s.title}
                       >
                         <span style={{
-                          width: '22px',
-                          height: '22px',
+                          width: '20px',
+                          height: '20px',
                           borderRadius: '50%',
                           backgroundColor: s.done ? '#16a34a' : (s.active ? '#2563eb' : '#1e3a8a'),
                           color: '#ffffff',
@@ -4053,13 +4062,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: '800',
-                          fontSize: '0.72rem',
+                          fontSize: '0.7rem',
                           flexShrink: 0
                         }}>
                           {s.step}
                         </span>
-                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#0f172a', lineHeight: 1.2 }}>
-                          <span style={{ marginRight: '0.2rem' }}>{s.icon}</span>
+                        <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#0f172a', lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {s.title}
                         </div>
                       </div>
@@ -4083,10 +4091,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 className="bill-form-scroll-container"
                 style={
                   entryMode === 'bulk'
-                    ? { width: '100%', maxWidth: '100%', flex: '1 1 100%', minWidth: 0, borderRight: 'none', paddingRight: '0.5rem' }
+                    ? { width: '100%', maxWidth: '100%', flex: '1 1 100%', minWidth: 0, borderRight: 'none', paddingRight: '0.25rem', paddingTop: '0.2rem' }
                     : undefined
                 }
               >
+                {entryMode !== 'bulk' && (
                 <div className="bill-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '1.1rem' }}>
                   <div>
                     <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: '800', color: '#1e293b' }}>New Bill Entry</h1>
@@ -4140,6 +4149,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </button>
                   </div>
                 </div>
+                )}
 
                 {error && (
                   <div className={error.includes("DUPLICATE") || error.includes("INVALID") ? "error-message-strict" : "error-message"} style={{ marginBottom: '1rem' }}>
@@ -4842,391 +4852,199 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </div>
                 </form>
                 ) : (
-                  <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', height: '100%', overflowY: 'auto', paddingRight: '0.25rem' }}>
-                        {/* Bulk Header Card — Bulk Sheet 2.0 */}
-                        <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.9rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                          <div>
-                            <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <FileSpreadsheet size={22} color="#059669" /> Bulk Sheet 2.0 — Bulk Bill Upload (Excel / CSV)
+                  <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', height: '100%', overflowY: 'auto', paddingRight: '0.2rem' }}>
+                        {/* Compact Header Row: Bulk Sheet 2.0 + Company Details + Single Bill Entry (Company Name Dropdown Removed) */}
+                        <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '0.55rem', padding: '0.45rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <FileSpreadsheet size={20} color="#059669" />
+                            <h2 style={{ margin: 0, fontSize: '1.02rem', fontWeight: '900', color: '#0f172a' }}>
+                              Bulk Sheet 2.0 – Bulk Bill Upload (Excel / CSV)
                             </h2>
-                            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
-                              Step 4 → Download Bulk Sheet 2.0 • Step 5 → Fill Mandatory Columns (*) • Step 6 → Upload Bulk Sheet 2.0
-                            </p>
-                            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.73rem', color: '#3730a3', fontWeight: '700' }}>
-                              💡 Excel (.xlsm) Smart Tip: Double-Click A2:A10000 (Search) • Copy &amp; Paste multiple rows • A2:A50 Select செய்து <strong>Ctrl + D</strong> அழுத்தினால் 50 வரிகளுக்கும் Company Details (B:G) தானாக நிரப்பப்படும்!
-                            </p>
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                            <button 
-                              type="button" 
-                              onClick={downloadTemplate} 
-                              className="btn btn-outline"
-                              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #6ee7b7', fontWeight: '800', padding: '0.5rem 0.95rem', fontSize: '0.85rem', borderRadius: '0.5rem', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.12)' }}
-                              title="Download Bulk Sheet 2.0.xlsx (Complete A–Z Company Master + Auto-Fetch)"
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
+                              style={{ padding: '0.35rem 0.75rem', borderRadius: '0.45rem', border: '1.5px solid #6366f1', backgroundColor: '#eef2ff', color: '#3730a3', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}
                             >
-                              <Download size={15} /> Download Bulk Sheet 2.0
+                              <Building2 size={14} /> Company Details
                             </button>
-                            <a
-                              href="/vba/Bulk_Sheet_2.0_VBA.xlsm"
-                              download="Bulk Sheet 2.0.xlsm"
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#eef2ff', color: '#3730a3', border: '1.5px solid #a5b4fc', fontWeight: '800', padding: '0.5rem 0.85rem', fontSize: '0.82rem', borderRadius: '0.5rem', textDecoration: 'none', cursor: 'pointer', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.12)' }}
-                              title="Download ready-to-use Excel Desktop Macro Workbook (Bulk Sheet 2.0.xlsm) with Auto-Popup Company Search (A2:A10000)"
+                            <button
+                              type="button"
+                              onClick={() => { setEntryMode('single'); setIsSidebarCollapsed(false); setActiveBulkModal(null); setError(''); setSuccessMsg(''); }}
+                              style={{ padding: '0.35rem 0.8rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}
                             >
-                              <Download size={14} /> Bulk Sheet 2.0 (.xlsm VBA)
-                            </a>
+                              + Single Bill Entry
+                            </button>
                           </div>
                         </div>
 
-                        {/* Bulk Sheet 2.0 — Searchable Company Name List Box + Auto-Fetch Company Details */}
-                        {(() => {
-                          const sortedMaster = [...(Array.isArray(dbCompanyList) ? dbCompanyList : [])]
-                            .filter(c => c && c.name)
-                            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
-                          const q = bulkCompanyCodeQuery.trim().toLowerCase();
-                          const filteredList = q
-                            ? sortedMaster.filter(c => {
-                                const codeStr = getMasterCompanyCode(c).toLowerCase();
-                                const idStr = String(c.id || '').toLowerCase();
-                                const nameStr = String(c.name || '').toLowerCase();
-                                const gstStr = String(c.gstNumber || '').toLowerCase();
-                                return nameStr.includes(q) || codeStr.includes(q) || idStr.includes(q) || gstStr.includes(q);
-                              })
-                            : sortedMaster;
-
-                          const handleSelectBulkCompany = (comp) => {
-                            setBulkSelectedCompany(comp);
-                            setBulkCompanyCodeQuery(String(comp.name || '').trim().toUpperCase());
-                            setShowBulkCompanyDropdown(false);
-                            setBulkCompanyHighlightIdx(0);
-                          };
-
-                          return (
-                            <div style={{
-                              backgroundColor: '#f8fafc',
-                              border: '1.5px solid #c7d2fe',
-                              borderRadius: '0.6rem',
-                              padding: '0.7rem 0.8rem',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '0.5rem'
-                            }}>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                                <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#3730a3' }}>
-                                  🔎 Select Company Name (Searchable List Box — Bulk Sheet 2.0)
-                                </span>
-                                <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: '700', backgroundColor: '#eef2ff', padding: '0.1rem 0.45rem', borderRadius: '9999px' }}>
-                                  {sortedMaster.length} Master Companies (A–Z)
-                                </span>
-                              </div>
-
-                              <div style={{ position: 'relative' }}>
-                                <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#6366f1' }} />
-                                <input
-                                  type="text"
-                                  value={bulkCompanyCodeQuery}
-                                  onFocus={() => setShowBulkCompanyDropdown(true)}
-                                  onBlur={() => setTimeout(() => setShowBulkCompanyDropdown(false), 180)}
-                                  onChange={(e) => {
-                                    setBulkCompanyCodeQuery(e.target.value);
-                                    setShowBulkCompanyDropdown(true);
-                                    setBulkCompanyHighlightIdx(0);
-                                    if (!e.target.value.trim()) setBulkSelectedCompany(null);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'ArrowDown') {
-                                      e.preventDefault();
-                                      setShowBulkCompanyDropdown(true);
-                                      setBulkCompanyHighlightIdx(prev => Math.min(prev + 1, Math.max(0, filteredList.length - 1)));
-                                    } else if (e.key === 'ArrowUp') {
-                                      e.preventDefault();
-                                      setBulkCompanyHighlightIdx(prev => Math.max(prev - 1, 0));
-                                    } else if (e.key === 'Enter' && showBulkCompanyDropdown && filteredList.length > 0) {
-                                      e.preventDefault();
-                                      handleSelectBulkCompany(filteredList[bulkCompanyHighlightIdx] || filteredList[0]);
-                                    } else if (e.key === 'Escape') {
-                                      setShowBulkCompanyDropdown(false);
-                                    }
-                                  }}
-                                  placeholder="▼ Type or select Company Name (e.g. SRI RAJAIYAN, GRACE, MEDI)..."
-                                  style={{
-                                    width: '100%',
-                                    padding: '0.45rem 1.9rem 0.45rem 2rem',
-                                    borderRadius: '0.4rem',
-                                    border: bulkSelectedCompany ? '1.5px solid #10b981' : '1.5px solid #a5b4fc',
-                                    fontSize: '0.82rem',
-                                    fontWeight: '700',
-                                    backgroundColor: bulkSelectedCompany ? '#f0fdf4' : '#ffffff',
-                                    color: '#0f172a'
-                                  }}
-                                />
-                                {(bulkCompanyCodeQuery || bulkSelectedCompany) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setBulkCompanyCodeQuery('');
-                                      setBulkSelectedCompany(null);
-                                      setShowBulkCompanyDropdown(false);
-                                    }}
-                                    style={{ position: 'absolute', right: '0.45rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', fontWeight: '800', fontSize: '0.82rem' }}
-                                  >
-                                    ✕
-                                  </button>
-                                )}
-
-                                {/* Searchable List Box Dropdown */}
-                                {showBulkCompanyDropdown && (
-                                  <div style={{
-                                    position: 'absolute',
-                                    top: 'calc(100% + 4px)',
-                                    left: 0,
-                                    right: 0,
-                                    zIndex: 60,
-                                    maxHeight: '220px',
-                                    overflowY: 'auto',
-                                    backgroundColor: '#ffffff',
-                                    border: '1.5px solid #6366f1',
-                                    borderRadius: '0.45rem',
-                                    boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.2)'
-                                  }}>
-                                    {filteredList.length === 0 ? (
-                                      <div style={{ padding: '0.6rem 0.75rem', fontSize: '0.78rem', color: '#dc2626', fontWeight: '700' }}>
-                                        No matching company found in Company Master.
-                                      </div>
-                                    ) : (
-                                      filteredList.map((c, idx) => {
-                                        const codeVal = getMasterCompanyCode(c);
-                                        const isHighlighted = idx === bulkCompanyHighlightIdx;
-                                        return (
-                                          <div
-                                            key={c.id || idx}
-                                            onMouseDown={(e) => {
-                                              e.preventDefault();
-                                              handleSelectBulkCompany(c);
-                                            }}
-                                            onMouseEnter={() => setBulkCompanyHighlightIdx(idx)}
-                                            style={{
-                                              padding: '0.45rem 0.65rem',
-                                              borderBottom: '1px solid #f1f5f9',
-                                              cursor: 'pointer',
-                                              backgroundColor: isHighlighted ? '#eef2ff' : '#ffffff',
-                                              display: 'flex',
-                                              alignItems: 'center',
-                                              justifyContent: 'space-between',
-                                              gap: '0.5rem'
-                                            }}
-                                          >
-                                            <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                              {c.name}
-                                            </span>
-                                            <span style={{ flexShrink: 0, backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '0.25rem', padding: '0.06rem 0.42rem', fontSize: '0.74rem', fontWeight: '800', fontFamily: 'monospace' }}>
-                                              {codeVal}
-                                            </span>
-                                          </div>
-                                        );
-                                      })
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Auto-Fetched Company Details Card (Company Code, GST, Bank, IFSC, Address) */}
-                              {bulkSelectedCompany && (() => {
-                                const selCode = getMasterCompanyCode(bulkSelectedCompany);
-                                const isCopied = copiedBulkCode === selCode;
-                                return (
-                                  <div style={{
-                                    backgroundColor: '#ffffff',
-                                    border: '1.5px solid #86efac',
-                                    borderRadius: '0.5rem',
-                                    padding: '0.6rem 0.7rem',
-                                    display: 'grid',
-                                    gridTemplateColumns: '1fr 1fr',
-                                    gap: '0.4rem 0.65rem',
-                                    fontSize: '0.75rem'
-                                  }}>
-                                    <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.35rem' }}>
-                                      <span style={{ fontWeight: '800', color: '#047857' }}>
-                                        ✓ Auto-Fetched from Company Master
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          try { navigator.clipboard?.writeText(selCode); } catch (e) {}
-                                          setCopiedBulkCode(selCode);
-                                          setTimeout(() => setCopiedBulkCode(''), 1800);
-                                        }}
-                                        style={{ padding: '0.18rem 0.55rem', fontSize: '0.72rem', fontWeight: '800', borderRadius: '0.3rem', border: '1px solid #a5b4fc', backgroundColor: isCopied ? '#dcfce7' : '#eef2ff', color: isCopied ? '#15803d' : '#3730a3', cursor: 'pointer' }}
-                                      >
-                                        {isCopied ? `✓ Copied ${selCode}` : `Copy ${selCode}`}
-                                      </button>
-                                    </div>
-                                    <div style={{ gridColumn: '1 / -1' }}>
-                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Company Name: </span>
-                                      <strong style={{ color: '#0f172a' }}>{bulkSelectedCompany.name}</strong>
-                                    </div>
-                                    <div>
-                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Company Code: </span>
-                                      <span style={{ backgroundColor: '#eef2ff', color: '#3730a3', padding: '0.05rem 0.35rem', borderRadius: '0.25rem', fontWeight: '800', fontFamily: 'monospace' }}>{selCode}</span>
-                                    </div>
-                                    <div>
-                                      <span style={{ color: '#64748b', fontWeight: '600' }}>GST Number: </span>
-                                      <strong style={{ fontFamily: 'monospace', color: '#0f766e' }}>{bulkSelectedCompany.gstNumber || '—'}</strong>
-                                    </div>
-                                    <div>
-                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Bank A/c No: </span>
-                                      <strong style={{ fontFamily: 'monospace', color: '#1e293b' }}>{bulkSelectedCompany.bankAccountNumber || '—'}</strong>
-                                    </div>
-                                    <div>
-                                      <span style={{ color: '#64748b', fontWeight: '600' }}>IFSC Code: </span>
-                                      <strong style={{ fontFamily: 'monospace', color: '#1e293b' }}>{bulkSelectedCompany.ifscCode || '—'}</strong>
-                                    </div>
-                                    <div style={{ gridColumn: '1 / -1' }}>
-                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Company Address: </span>
-                                      <strong style={{ color: '#334155' }}>{bulkSelectedCompany.address || '—'}</strong>
-                                    </div>
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          );
-                        })()}
-
-                        {/* Upload Box / Dropzone */}
+                        {/* Compact Upload / File Row + Download Excel / VBA Buttons */}
                         {!bulkFile ? (
-                          <div 
-                            onClick={triggerBulkFileInput}
-                            style={{ 
-                              border: '2px dashed #6366f1', 
-                              borderRadius: '0.75rem', 
-                              padding: '1.6rem 1.25rem', 
-                              textAlign: 'center', 
-                              backgroundColor: '#eff6ff', 
-                              cursor: 'pointer',
-                              transition: 'all 0.2s ease',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              justifyContent: 'center'
-                            }}
-                            onMouseEnter={e => { e.currentTarget.style.borderColor = '#2563eb'; e.currentTarget.style.backgroundColor = '#dbeafe'; }}
-                            onMouseLeave={e => { e.currentTarget.style.borderColor = '#6366f1'; e.currentTarget.style.backgroundColor = '#eff6ff'; }}
-                          >
-                            <UploadCloud size={38} color="#2563eb" style={{ marginBottom: '0.4rem' }} />
-                            <h3 style={{ margin: '0 0 0.2rem 0', fontSize: '1.02rem', fontWeight: '800', color: '#1e3a8a' }}>
-                              Step 6: Upload Excel File (Bulk)
-                            </h3>
-                            <p style={{ margin: 0, fontSize: '0.8rem', color: '#1d4ed8', fontWeight: '600' }}>
-                              Click or drag &amp; drop your filled Official Excel Template (.xlsx, .xlsm, .xls, .csv)
-                            </p>
-                            <span style={{ marginTop: '0.55rem', fontSize: '0.73rem', backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.25rem 0.6rem', borderRadius: '0.35rem', fontWeight: '700' }}>
-                              Auto-Validates: Mandatory Fields • Duplicate Invoice No. • Company Master Match • Whole Rupees
-                            </span>
-                            <input 
-                              type="file" 
-                              ref={bulkFileInputRef}
-                              onChange={handleBulkFileChange}
-                              accept=".xlsx, .xlsm, .xls, .csv"
-                              style={{ display: 'none' }}
-                            />
-                          </div>
-                        ) : (
-                          <div style={{ backgroundColor: 'white', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.85rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                              <div style={{ backgroundColor: '#ecfdf5', padding: '0.5rem', borderRadius: '0.5rem', color: '#059669' }}>
-                                <FileSpreadsheet size={22} />
-                              </div>
-                              <div>
-                                <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.92rem' }}>{bulkFile.name}</div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                                  {(bulkFile.size / 1024).toFixed(1)} KB • {bulkData.length} records loaded
+                          <div style={{ display: 'flex', alignItems: 'stretch', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            <div
+                              onClick={triggerBulkFileInput}
+                              style={{
+                                flex: '1 1 380px',
+                                border: '2px dashed #6366f1',
+                                borderRadius: '0.55rem',
+                                padding: '0.85rem 1rem',
+                                textAlign: 'center',
+                                backgroundColor: '#eff6ff',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.65rem'
+                              }}
+                              onMouseEnter={e => { e.currentTarget.style.borderColor = '#2563eb'; e.currentTarget.style.backgroundColor = '#dbeafe'; }}
+                              onMouseLeave={e => { e.currentTarget.style.borderColor = '#6366f1'; e.currentTarget.style.backgroundColor = '#eff6ff'; }}
+                            >
+                              <UploadCloud size={26} color="#2563eb" />
+                              <div style={{ textAlign: 'left' }}>
+                                <div style={{ fontSize: '0.9rem', fontWeight: '800', color: '#1e3a8a' }}>
+                                  கோப்பு பதிவேற்று (Upload Excel / CSV Bulk File)
+                                </div>
+                                <div style={{ fontSize: '0.74rem', color: '#1d4ed8', fontWeight: '600' }}>
+                                  Click to select filled Bulk Sheet (.xlsx, .xlsm, .xls, .csv)
                                 </div>
                               </div>
+                              <input
+                                type="file"
+                                ref={bulkFileInputRef}
+                                onChange={handleBulkFileChange}
+                                accept=".xlsx, .xlsm, .xls, .csv"
+                                style={{ display: 'none' }}
+                              />
                             </div>
-                            <div style={{ display: 'flex', gap: '0.5rem' }}>
-                              <button 
-                                type="button" 
-                                onClick={handleReValidate}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                onClick={downloadTemplate}
                                 className="btn btn-outline"
-                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.3rem', fontWeight: '700', color: '#1d4ed8', borderColor: '#93c5fd', backgroundColor: '#eff6ff' }}
-                                title="Re-validate rows against current registry"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #6ee7b7', fontWeight: '800', padding: '0.42rem 0.75rem', fontSize: '0.78rem', borderRadius: '0.45rem', cursor: 'pointer' }}
+                                title="Download Bulk Sheet 2.0.xlsx"
                               >
-                                <RefreshCw size={13} /> Validate &amp; Preview
+                                <Download size={14} /> Bulk Sheet 2.0
                               </button>
-                              <button 
-                                type="button" 
-                                onClick={clearBulkFile}
-                                className="btn btn-outline"
-                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2', display: 'flex', alignItems: 'center', gap: '0.3rem', fontWeight: '700' }}
+                              <a
+                                href="/vba/Bulk_Sheet_2.0_VBA.xlsm"
+                                download="Bulk Sheet 2.0.xlsm"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#eef2ff', color: '#3730a3', border: '1.5px solid #a5b4fc', fontWeight: '800', padding: '0.42rem 0.75rem', fontSize: '0.78rem', borderRadius: '0.45rem', textDecoration: 'none', cursor: 'pointer' }}
+                                title="Download Bulk Sheet 2.0 (.xlsm VBA)"
                               >
-                                <X size={13} /> Clear File
+                                <Download size={14} /> Bulk Sheet 2.0 (VBA)
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ backgroundColor: 'white', border: '1.5px solid #cbd5e1', borderRadius: '0.55rem', padding: '0.42rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.45rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                              <div style={{ backgroundColor: '#ecfdf5', padding: '0.32rem', borderRadius: '0.35rem', color: '#059669', display: 'inline-flex' }}>
+                                <FileSpreadsheet size={18} />
+                              </div>
+                              <span style={{ fontWeight: '800', color: '#1e293b', fontSize: '0.86rem' }}>{bulkFile.name}</span>
+                              <span style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: '700' }}>
+                                ({(bulkFile.size / 1024).toFixed(1)} KB, {bulkData.length} records)
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                onClick={downloadTemplate}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #6ee7b7', fontWeight: '800', padding: '0.34rem 0.7rem', fontSize: '0.76rem', borderRadius: '0.4rem', cursor: 'pointer' }}
+                              >
+                                <Download size={13} /> Bulk Sheet 2.0
                               </button>
+                              <a
+                                href="/vba/Bulk_Sheet_2.0_VBA.xlsm"
+                                download="Bulk Sheet 2.0.xlsm"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#eef2ff', color: '#3730a3', border: '1.5px solid #a5b4fc', fontWeight: '800', padding: '0.34rem 0.7rem', fontSize: '0.76rem', borderRadius: '0.4rem', textDecoration: 'none', cursor: 'pointer' }}
+                              >
+                                <Download size={13} /> Bulk Sheet 2.0 (VBA)
+                              </a>
                             </div>
                           </div>
                         )}
 
-                        {/* Validation Summary Badges – with Download icons */}
+                        {/* Compact Validation Summary Row + Validate & Preview / Clear File Buttons */}
                         {validationSummary && (
                           <>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.5rem' }}>
-                              {/* Total Records Card */}
-                              <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center', cursor: 'pointer' }}
-                                onClick={() => {
-                                  const rows = validatedRows.map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount, 'Status': r.isValid ? 'Valid' : 'Invalid', 'Remarks': r.errors.join('; ') }));
-                                  const ws = XLSX.utils.json_to_sheet(rows);
-                                  const wb = XLSX.utils.book_new();
-                                  XLSX.utils.book_append_sheet(wb, ws, 'All Records');
-                                  XLSX.writeFile(wb, 'Bulk_All_Records.xlsx');
-                                }}
-                                title="Click to download all records">
-                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>Total Uploaded</div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>{bulkBatchTotalOriginal || validationSummary.totalRecords}</div>
-                                <div style={{ marginTop: '0.2rem' }}><Download size={14} color="#475569" /></div>
-                              </div>
-                              {/* Uploaded - Permanently Saved Card */}
-                              {bulkUploadedSavedCount > 0 && (
-                                <div style={{ backgroundColor: '#dcfce7', border: '1.5px solid #4ade80', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
-                                  <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#166534' }}>Uploaded (Saved)</div>
-                                  <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#15803d' }}>💾 {bulkUploadedSavedCount}</div>
-                                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#166534', marginTop: '0.1rem' }}>Lost Records: 0</div>
+                            <div style={{ display: 'flex', alignItems: 'stretch', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              <div style={{ flex: '1 1 560px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '0.4rem' }}>
+                                {/* Total Records Card */}
+                                <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.45rem', padding: '0.35rem 0.5rem', textAlign: 'center', cursor: 'pointer' }}
+                                  onClick={() => {
+                                    const rows = validatedRows.map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount, 'Status': r.isValid ? 'Valid' : 'Invalid', 'Remarks': r.errors.join('; ') }));
+                                    const ws = XLSX.utils.json_to_sheet(rows);
+                                    const wb = XLSX.utils.book_new();
+                                    XLSX.utils.book_append_sheet(wb, ws, 'All Records');
+                                    XLSX.writeFile(wb, 'Bulk_All_Records.xlsx');
+                                  }}
+                                  title="Click to download all records">
+                                  <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#475569' }}>Total Uploaded</div>
+                                  <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#1e293b' }}>{bulkBatchTotalOriginal || validationSummary.totalRecords}</div>
                                 </div>
-                              )}
-                              {/* Valid Records Card */}
-                              <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center', cursor: 'pointer' }}
-                                onClick={() => {
-                                  const rows = validatedRows.filter(r => r.isValid).map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount }));
-                                  const ws = XLSX.utils.json_to_sheet(rows);
-                                  const wb = XLSX.utils.book_new();
-                                  XLSX.utils.book_append_sheet(wb, ws, 'Valid Records');
-                                  XLSX.writeFile(wb, 'Bulk_Valid_Records.xlsx');
-                                }}
-                                title="Click to download valid records">
-                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#059669' }}>Valid Records</div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#047857' }}>✅ {validationSummary.validRecords}</div>
-                                <div style={{ marginTop: '0.2rem' }}><Download size={14} color="#047857" /></div>
-                              </div>
-                              {/* Invalid / Remarks Card */}
-                              <div style={{ backgroundColor: validationSummary.errorRecords > 0 ? '#fef2f2' : '#f8fafc', border: validationSummary.errorRecords > 0 ? '1px solid #fca5a5' : '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center', cursor: validationSummary.errorRecords > 0 ? 'pointer' : 'default' }}
-                                onClick={() => {
-                                  if (validationSummary.errorRecords === 0) return;
-                                  const rows = validatedRows.filter(r => !r.isValid).map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount, 'Remarks': r.errors.join('; ') }));
-                                  const ws = XLSX.utils.json_to_sheet(rows);
-                                  const wb = XLSX.utils.book_new();
-                                  XLSX.utils.book_append_sheet(wb, ws, 'Invalid Records');
-                                  XLSX.writeFile(wb, 'Bulk_Invalid_Records.xlsx');
-                                }}
-                                title={validationSummary.errorRecords > 0 ? 'Click to download invalid records' : ''}>
-                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: validationSummary.errorRecords > 0 ? '#b91c1c' : '#64748b' }}>Invalid / Remarks</div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: validationSummary.errorRecords > 0 ? '#dc2626' : '#64748b' }}>
-                                  {validationSummary.errorRecords > 0 ? `❌ ${validationSummary.errorRecords}` : '0'}
+                                {/* Uploaded - Permanently Saved Card */}
+                                {bulkUploadedSavedCount > 0 && (
+                                  <div style={{ backgroundColor: '#dcfce7', border: '1.5px solid #4ade80', borderRadius: '0.45rem', padding: '0.35rem 0.5rem', textAlign: 'center' }}>
+                                    <div style={{ fontSize: '0.68rem', fontWeight: '800', color: '#166534' }}>Saved</div>
+                                    <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#15803d' }}>💾 {bulkUploadedSavedCount}</div>
+                                  </div>
+                                )}
+                                {/* Valid Records Card */}
+                                <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.45rem', padding: '0.35rem 0.5rem', textAlign: 'center', cursor: 'pointer' }}
+                                  onClick={() => {
+                                    const rows = validatedRows.filter(r => r.isValid).map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount }));
+                                    const ws = XLSX.utils.json_to_sheet(rows);
+                                    const wb = XLSX.utils.book_new();
+                                    XLSX.utils.book_append_sheet(wb, ws, 'Valid Records');
+                                    XLSX.writeFile(wb, 'Bulk_Valid_Records.xlsx');
+                                  }}
+                                  title="Click to download valid records">
+                                  <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#059669' }}>Valid Records</div>
+                                  <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#047857' }}>✅ {validationSummary.validRecords}</div>
                                 </div>
-                                {validationSummary.errorRecords > 0 && <div style={{ marginTop: '0.2rem' }}><Download size={14} color="#dc2626" /></div>}
-                              </div>
-                              {/* Valid Total Amount */}
-                              <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
-                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1d4ed8' }}>Valid Total (₹)</div>
-                                <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#1e40af' }}>
-                                  ₹{validationSummary.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                {/* Invalid / Remarks Card */}
+                                <div style={{ backgroundColor: validationSummary.errorRecords > 0 ? '#fef2f2' : '#f8fafc', border: validationSummary.errorRecords > 0 ? '1px solid #fca5a5' : '1px solid #e2e8f0', borderRadius: '0.45rem', padding: '0.35rem 0.5rem', textAlign: 'center', cursor: validationSummary.errorRecords > 0 ? 'pointer' : 'default' }}
+                                  onClick={() => {
+                                    if (validationSummary.errorRecords === 0) return;
+                                    const rows = validatedRows.filter(r => !r.isValid).map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount, 'Remarks': r.errors.join('; ') }));
+                                    const ws = XLSX.utils.json_to_sheet(rows);
+                                    const wb = XLSX.utils.book_new();
+                                    XLSX.utils.book_append_sheet(wb, ws, 'Invalid Records');
+                                    XLSX.writeFile(wb, 'Bulk_Invalid_Records.xlsx');
+                                  }}
+                                  title={validationSummary.errorRecords > 0 ? 'Click to download invalid records' : ''}>
+                                  <div style={{ fontSize: '0.7rem', fontWeight: '700', color: validationSummary.errorRecords > 0 ? '#b91c1c' : '#64748b' }}>Invalid Records</div>
+                                  <div style={{ fontSize: '1.05rem', fontWeight: '900', color: validationSummary.errorRecords > 0 ? '#dc2626' : '#64748b' }}>
+                                    {validationSummary.errorRecords > 0 ? `❌ ${validationSummary.errorRecords}` : '0'}
+                                  </div>
                                 </div>
+                                {/* Valid Total Amount */}
+                                <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.45rem', padding: '0.35rem 0.5rem', textAlign: 'center' }}>
+                                  <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#1d4ed8' }}>Valid Total (₹)</div>
+                                  <div style={{ fontSize: '1rem', fontWeight: '900', color: '#1e40af' }}>
+                                    ₹{validationSummary.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </div>
+                                </div>
+                              </div>
+                              {/* Validate & Preview + Clear File Actions */}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  onClick={handleReValidate}
+                                  style={{ padding: '0.48rem 0.85rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontWeight: '800', color: '#ffffff', border: 'none', backgroundColor: '#2563eb', borderRadius: '0.45rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                >
+                                  <RefreshCw size={13} /> Validate &amp; Preview
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={clearBulkFile}
+                                  style={{ padding: '0.46rem 0.75rem', fontSize: '0.78rem', color: '#dc2626', border: '1.5px solid #fca5a5', backgroundColor: '#fef2f2', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontWeight: '800', borderRadius: '0.45rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                >
+                                  <X size={13} /> Clear File
+                                </button>
                               </div>
                             </div>
 
@@ -5318,16 +5136,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           </div>
                         )}
 
-                        {/* Row-by-Row Error List Banner */}
+                        {/* Box 1: Clickable Invalid Records Banner -> Opens 80% Centered Blur Modal */}
                         {validationSummary && validationSummary.errorList.length > 0 && (
-                          <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fecdd3', borderRadius: '0.5rem', padding: '0.75rem 0.9rem', color: '#9f1239' }}>
-                            <div style={{ fontWeight: '800', fontSize: '0.84rem', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem' }}>
-                              <span>⚠️ Invalid Records with Remarks for Correction ({validationSummary.errorList.length}):</span>
-                              <span style={{ fontSize: '0.74rem', color: '#be123c' }}>Click "Edit" in the Preview Table below to fix any row inline</span>
+                          <div
+                            onClick={() => setActiveBulkModal('INVALID_RECORDS')}
+                            title="Click to open Invalid Records in 80% centered modal"
+                            style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fca5a5', borderRadius: '0.5rem', padding: '0.5rem 0.75rem', color: '#9f1239', cursor: 'pointer', transition: 'box-shadow 0.15s' }}
+                          >
+                            <div style={{ fontWeight: '800', fontSize: '0.82rem', marginBottom: '0.3rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem' }}>
+                              <span>⚠️ Invalid Records ({validationSummary.errorList.length}) – Remarks for Correction</span>
+                              <span style={{ fontSize: '0.72rem', fontWeight: '800', backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', padding: '0.12rem 0.55rem', borderRadius: '999px' }}>
+                                🔍 Click to Expand (80% View)
+                              </span>
                             </div>
-                            <div style={{ maxHeight: '105px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.76rem' }}>
+                            <div style={{ maxHeight: '86px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.2rem', fontSize: '0.74rem' }}>
                               {validationSummary.errorList.map((err, idx) => (
-                                <div key={idx} style={{ backgroundColor: 'white', padding: '0.28rem 0.5rem', borderRadius: '0.25rem', border: '1px solid #ffe4e6' }}>
+                                <div key={idx} style={{ backgroundColor: 'white', padding: '0.22rem 0.45rem', borderRadius: '0.25rem', border: '1px solid #ffe4e6' }}>
                                   <strong>Row {err.rowNumber} ({err.regNo}):</strong> {err.message}
                                 </div>
                               ))}
@@ -5335,34 +5159,41 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           </div>
                         )}
 
-                        {/* Step 7: Live Validate & Preview Table with Inline Correction */}
+                        {/* Box 2: Clickable Bill Preview Table -> Opens 80% Centered Blur Modal */}
                         {validatedRows.length > 0 && (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                          <div
+                            onClick={(e) => {
+                              if (e.target.closest('button, input, select, a')) return;
+                              setActiveBulkModal('PREVIEW_TABLE');
+                            }}
+                            title="Click anywhere on Preview Table to expand in 80% centered modal"
+                            style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', cursor: 'pointer' }}
+                          >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
-                              <span style={{ fontSize: '0.86rem', fontWeight: '800', color: '#1e293b' }}>
-                                🔍 Step 7: Validate &amp; Preview Records ({validatedRows.length} rows)
+                              <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a' }}>
+                                🔍 Bill Preview Table ({validatedRows.length} rows)
                               </span>
-                              <span style={{ fontSize: '0.74rem', color: '#475569', fontWeight: '600' }}>
-                                Click ✏️ Edit on any row to fix remarks inline
+                              <span style={{ fontSize: '0.72rem', fontWeight: '800', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', padding: '0.12rem 0.55rem', borderRadius: '999px' }}>
+                                🔍 Click Table to Expand (80% View)
                               </span>
                             </div>
-                            <div style={{ border: '1px solid #cbd5e1', borderRadius: '0.5rem', overflow: 'auto', maxHeight: '320px', backgroundColor: 'white' }}>
-                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', textAlign: 'left', minWidth: '1150px' }}>
-                                <thead style={{ backgroundColor: '#f1f5f9', position: 'sticky', top: 0, zIndex: 5, borderBottom: '2px solid #cbd5e1' }}>
+                            <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '0.5rem', overflow: 'auto', maxHeight: '290px', backgroundColor: 'white' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.77rem', textAlign: 'left', minWidth: '1150px' }}>
+                                <thead style={{ backgroundColor: '#0b3558', position: 'sticky', top: 0, zIndex: 5 }}>
                                   <tr>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>#</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Status</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Bill Reg No</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Received Date *</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#3730a3', backgroundColor: '#eef2ff', fontWeight: '800' }}>Company Code *</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Company Name *</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#0f766e', backgroundColor: '#f0fdfa', fontWeight: '700' }}>GST Number</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Address</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice No *</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice Date *</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700', textAlign: 'right' }}>Amount (₹) *</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Remarks / Validation</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700', textAlign: 'center' }}>Actions</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>#</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Status</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Bill Reg No</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Received Date *</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#fde047', fontWeight: '800' }}>Company Code *</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Company Name *</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#a7f3d0', fontWeight: '800' }}>GST Number</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Address</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Invoice No *</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Invoice Date *</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800', textAlign: 'right' }}>Amount (₹) *</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800' }}>Remarks / Validation</th>
+                                    <th style={{ padding: '0.45rem 0.55rem', color: '#ffffff', fontWeight: '800', textAlign: 'center' }}>Actions</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -5562,6 +5393,272 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                   })}
                                 </tbody>
                               </table>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 80% Centered Blur Popup Modal (Only ONE open at a time: Box 1 Invalid Records OR Box 2 Preview Table) */}
+                        {activeBulkModal && (
+                          <div
+                            onClick={() => setActiveBulkModal(null)}
+                            style={{
+                              position: 'fixed',
+                              inset: 0,
+                              zIndex: 9998,
+                              backgroundColor: 'rgba(15, 23, 42, 0.58)',
+                              backdropFilter: 'blur(6px)',
+                              WebkitBackdropFilter: 'blur(6px)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              padding: '1rem'
+                            }}
+                          >
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{
+                                width: '80vw',
+                                maxWidth: '1440px',
+                                maxHeight: '85vh',
+                                backgroundColor: '#ffffff',
+                                borderRadius: '0.85rem',
+                                border: activeBulkModal === 'INVALID_RECORDS' ? '2px solid #dc2626' : '2px solid #0b3558',
+                                boxShadow: '0 25px 60px rgba(15, 23, 42, 0.35)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                overflow: 'hidden'
+                              }}
+                            >
+                              {/* Modal Header */}
+                              <div
+                                style={{
+                                  padding: '0.85rem 1.25rem',
+                                  backgroundColor: activeBulkModal === 'INVALID_RECORDS' ? '#fef2f2' : '#0b3558',
+                                  color: activeBulkModal === 'INVALID_RECORDS' ? '#991b1b' : '#ffffff',
+                                  borderBottom: '1px solid #cbd5e1',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '0.75rem'
+                                }}
+                              >
+                                <div style={{ fontWeight: '900', fontSize: '1.02rem' }}>
+                                  {activeBulkModal === 'INVALID_RECORDS'
+                                    ? `⚠️ Invalid Records & Remarks for Correction (${validationSummary?.errorList?.length || 0})`
+                                    : `🔍 Bill Preview Table — All Uploaded Records (${validatedRows.length} rows)`}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveBulkModal(null)}
+                                  title="Close Modal"
+                                  style={{
+                                    width: '32px',
+                                    height: '32px',
+                                    borderRadius: '50%',
+                                    border: 'none',
+                                    backgroundColor: activeBulkModal === 'INVALID_RECORDS' ? '#fee2e2' : 'rgba(255,255,255,0.2)',
+                                    color: activeBulkModal === 'INVALID_RECORDS' ? '#991b1b' : '#ffffff',
+                                    fontSize: '1.15rem',
+                                    fontWeight: '900',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center'
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </div>
+
+                              {/* Modal Body */}
+                              <div style={{ flex: 1, overflow: 'auto', padding: '1rem 1.25rem' }}>
+                                {activeBulkModal === 'INVALID_RECORDS' ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.86rem' }}>
+                                    {(validationSummary?.errorList || []).length === 0 ? (
+                                      <div style={{ padding: '2rem', textAlign: 'center', color: '#15803d', fontWeight: '800' }}>
+                                        ✅ எந்தத் தவறான பதிவும் இல்லை (No Invalid Records)!
+                                      </div>
+                                    ) : (
+                                      (validationSummary?.errorList || []).map((err, idx) => (
+                                        <div
+                                          key={idx}
+                                          style={{
+                                            backgroundColor: '#fff1f2',
+                                            border: '1px solid #fecdd3',
+                                            borderRadius: '0.45rem',
+                                            padding: '0.55rem 0.85rem',
+                                            color: '#9f1239',
+                                            lineHeight: 1.45
+                                          }}
+                                        >
+                                          <strong>Row {err.rowNumber} ({err.regNo}):</strong> {err.message}
+                                        </div>
+                                      ))
+                                    )}
+                                  </div>
+                                ) : (
+                                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left', minWidth: '1100px' }}>
+                                    <thead style={{ backgroundColor: '#0b3558', position: 'sticky', top: 0, zIndex: 5 }}>
+                                      <tr>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>#</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>Status</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>Bill Reg No</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>Received Date</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#fde047', fontWeight: '800' }}>Company Code</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>Company Name</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#a7f3d0', fontWeight: '800' }}>GST Number</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>Invoice No</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>Invoice Date</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800', textAlign: 'right' }}>Amount (₹)</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800' }}>Remarks / Validation</th>
+                                        <th style={{ padding: '0.55rem 0.6rem', color: '#ffffff', fontWeight: '800', textAlign: 'center' }}>Actions</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {validatedRows.map((r, rowIdx) => {
+                                        const isEditingRow = editingBulkRowIndex === rowIdx;
+                                        return (
+                                          <tr
+                                            key={r.rowNumber}
+                                            style={{
+                                              borderBottom: '1px solid #e2e8f0',
+                                              backgroundColor: isEditingRow ? '#eff6ff' : (r.isValid ? '#ffffff' : '#fef2f2')
+                                            }}
+                                          >
+                                            <td style={{ padding: '0.5rem 0.6rem', fontWeight: '700', color: '#64748b' }}>{r.rowNumber}</td>
+                                            <td style={{ padding: '0.5rem 0.6rem' }}>
+                                              {r.isValid ? (
+                                                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '800', fontSize: '0.74rem' }}>✓ Valid</span>
+                                              ) : (
+                                                <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '800', fontSize: '0.74rem' }}>✕ Invalid</span>
+                                              )}
+                                            </td>
+                                            <td style={{ padding: '0.5rem 0.6rem', fontWeight: '700', fontFamily: 'monospace' }}>{r.data.billRegisterNo || '—'}</td>
+                                            <td style={{ padding: '0.5rem 0.6rem', whiteSpace: 'nowrap' }}>{r.receivedDateDMY || formatDateToDMY(r.data.receivedDate) || '—'}</td>
+                                            <td style={{ padding: '0.5rem 0.6rem', fontWeight: '800', color: '#3730a3', fontFamily: 'monospace' }}>
+                                              {isEditingRow ? (
+                                                <input
+                                                  type="text"
+                                                  value={editingBulkRowDraft.companyCode || ''}
+                                                  onChange={(e) => {
+                                                    const rawCode = e.target.value.split(' - ')[0].trim().toUpperCase();
+                                                    const k = normalizeCompanyCodeKey(rawCode);
+                                                    const found = (dbCompanyList || []).find(c => c && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === k);
+                                                    setEditingBulkRowDraft(prev => ({
+                                                      ...prev,
+                                                      companyCode: rawCode,
+                                                      companyName: found ? String(found.name || '').trim().toUpperCase() : prev.companyName,
+                                                      address: found?.address || prev.address
+                                                    }));
+                                                  }}
+                                                  style={{ width: '85px', padding: '0.25rem', fontSize: '0.78rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                                />
+                                              ) : (
+                                                r.data.companyCode || '—'
+                                              )}
+                                            </td>
+                                            <td style={{ padding: '0.5rem 0.6rem', fontWeight: '700' }}>
+                                              {isEditingRow ? (
+                                                <select
+                                                  value={editingBulkRowDraft.companyName}
+                                                  onChange={(e) => {
+                                                    const selName = e.target.value;
+                                                    const found = (dbCompanyList || []).find(c => c && c.name && c.name.trim().toUpperCase() === selName.toUpperCase());
+                                                    setEditingBulkRowDraft(prev => ({
+                                                      ...prev,
+                                                      companyCode: found ? getMasterCompanyCode(found) : prev.companyCode,
+                                                      companyName: selName,
+                                                      address: found?.address || prev.address
+                                                    }));
+                                                  }}
+                                                  style={{ width: '190px', padding: '0.25rem', fontSize: '0.78rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                                >
+                                                  <option value="">-- Select Company --</option>
+                                                  {(dbCompanyList || []).map((c, ci) => (
+                                                    <option key={c.id || ci} value={(c.name || '').trim().toUpperCase()}>
+                                                      {getMasterCompanyCode(c)} — {c.name}
+                                                    </option>
+                                                  ))}
+                                                </select>
+                                              ) : (
+                                                r.data.companyName || '—'
+                                              )}
+                                            </td>
+                                            <td style={{ padding: '0.5rem 0.6rem', fontFamily: 'monospace', color: '#0f766e', fontWeight: '700' }}>{r.data.gstNumber || r.data.companyGst || '—'}</td>
+                                            <td style={{ padding: '0.5rem 0.6rem', fontWeight: '700', color: '#1e3a8a' }}>
+                                              {isEditingRow ? (
+                                                <input
+                                                  type="text"
+                                                  value={editingBulkRowDraft.invoiceNo}
+                                                  onChange={(e) => setEditingBulkRowDraft(prev => ({ ...prev, invoiceNo: e.target.value }))}
+                                                  style={{ width: '95px', padding: '0.25rem', fontSize: '0.78rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                                />
+                                              ) : (
+                                                r.data.invoiceNo || '—'
+                                              )}
+                                            </td>
+                                            <td style={{ padding: '0.5rem 0.6rem', whiteSpace: 'nowrap' }}>
+                                              {isEditingRow ? (
+                                                <input
+                                                  type="text"
+                                                  value={editingBulkRowDraft.invoiceDate}
+                                                  onChange={(e) => setEditingBulkRowDraft(prev => ({ ...prev, invoiceDate: e.target.value }))}
+                                                  style={{ width: '95px', padding: '0.25rem', fontSize: '0.78rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                                />
+                                              ) : (
+                                                r.invoiceDateDMY || formatDateToDMY(r.data.invoiceDate) || '—'
+                                              )}
+                                            </td>
+                                            <td style={{ padding: '0.5rem 0.6rem', fontWeight: '800', color: '#047857', textAlign: 'right' }}>
+                                              {isEditingRow ? (
+                                                <input
+                                                  type="text"
+                                                  value={editingBulkRowDraft.amount}
+                                                  onChange={(e) => setEditingBulkRowDraft(prev => ({ ...prev, amount: e.target.value.replace(/[^\d.]/g, '') }))}
+                                                  style={{ width: '80px', padding: '0.25rem', fontSize: '0.78rem', borderRadius: '0.25rem', border: '1px solid #3b82f6', textAlign: 'right' }}
+                                                />
+                                              ) : (
+                                                `₹${Number(r.data.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                              )}
+                                            </td>
+                                            <td style={{ padding: '0.5rem 0.6rem' }}>
+                                              {r.isValid ? (
+                                                <span style={{ color: '#059669', fontWeight: '700' }}>✓ Valid</span>
+                                              ) : (
+                                                <span style={{ color: '#dc2626', fontWeight: '700' }}>{r.errors.join('; ')}</span>
+                                              )}
+                                            </td>
+                                            <td style={{ padding: '0.5rem 0.6rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                              {isEditingRow ? (
+                                                <div style={{ display: 'inline-flex', gap: '0.25rem' }}>
+                                                  <button type="button" onClick={() => handleSaveEditBulkRow(rowIdx)} style={{ padding: '0.22rem 0.5rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.25rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}>Save</button>
+                                                  <button type="button" onClick={() => setEditingBulkRowIndex(null)} style={{ padding: '0.22rem 0.5rem', backgroundColor: '#e2e8f0', color: '#334155', border: 'none', borderRadius: '0.25rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}>Cancel</button>
+                                                </div>
+                                              ) : (
+                                                <div style={{ display: 'inline-flex', gap: '0.3rem' }}>
+                                                  <button type="button" onClick={() => handleStartEditBulkRow(r, rowIdx)} style={{ padding: '0.22rem 0.5rem', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '0.25rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><Pencil size={11} /> Edit</button>
+                                                  <button type="button" onClick={() => handleDeleteBulkRow(rowIdx)} style={{ padding: '0.22rem 0.5rem', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '0.25rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}><Trash2 size={11} /></button>
+                                                </div>
+                                              )}
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                )}
+                              </div>
+
+                              {/* Modal Footer */}
+                              <div style={{ padding: '0.65rem 1.25rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveBulkModal(null)}
+                                  style={{ padding: '0.45rem 1.4rem', backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '0.45rem', fontWeight: '800', fontSize: '0.84rem', cursor: 'pointer' }}
+                                >
+                                  Close (×)
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}
