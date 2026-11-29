@@ -4380,10 +4380,41 @@ export default async function handler(req, res) {
                 );
               }
 
-              // 3d. Batch multi-row INSERT for new rows in target table
+              // 3d. Database-Level Duplicate Validation (Company + Invoice No) before inserting into target Assistant table
+              const existingAsstCompInvRes = await db.query(
+                `SELECT bill_register_no, company_name_address, invoice_no FROM a1
+                 WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'
+                 UNION ALL
+                 SELECT bill_register_no, company_name_address, invoice_no FROM a4
+                 WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'`
+              );
+              const existingAsstCompInvSet = new Set();
+              (existingAsstCompInvRes.rows || []).forEach(r => {
+                const rRegU = String(r.bill_register_no || '').trim().toUpperCase();
+                const ck = normCompanyKey(r.company_name_address);
+                const ik = normInvStrict(r.invoice_no);
+                if (ck && ik) existingAsstCompInvSet.add(`${ck}|${ik}|${rRegU}`);
+              });
+              const hasActiveDuplicateInAsst = (row) => {
+                const ru = String(row.bill_register_no || '').trim().toUpperCase();
+                const ck = normCompanyKey(row.company_name_address);
+                const ik = normInvStrict(row.invoice_no);
+                if (!ck || !ik) return false;
+                for (const key of existingAsstCompInvSet) {
+                  if (key.startsWith(`${ck}|${ik}|`) && !key.endsWith(`|${ru}`)) return true;
+                }
+                return false;
+              };
+
+              // 3d-ii. Batch multi-row INSERT for new non-duplicate rows in target table
               const newTargetRows = forwardedRows.filter(r => {
                 const ru = String(r.bill_register_no || '').trim().toUpperCase();
-                return ru && !exAsstSet.has(ru);
+                if (!ru || exAsstSet.has(ru)) return false;
+                if (hasActiveDuplicateInAsst(r)) return false;
+                const ck = normCompanyKey(r.company_name_address);
+                const ik = normInvStrict(r.invoice_no);
+                if (ck && ik) existingAsstCompInvSet.add(`${ck}|${ik}|${ru}`);
+                return true;
               });
               const CHUNK = 50;
               for (let i = 0; i < newTargetRows.length; i += CHUNK) {
@@ -4461,6 +4492,57 @@ export default async function handler(req, res) {
             ...state,
             forwardedCount: fCount,
             confirmationMessage: `${fCount} BILLS FORWARDED SUCCESSFULLY – REMOVED FROM CURRENT DASHBOARD.`
+          });
+        }
+
+        // Synchronised Permanent Delete across Active Table & Central Master Table (new_bill_details + a1 + a4)
+        if (action === 'DELETE_BILL_SYNC') {
+          const rawIds = Array.isArray(body.ids) ? body.ids.map(x => Number(x)).filter(n => !isNaN(n) && n > 0) : [];
+          const rawRegNos = Array.isArray(body.regNos) ? body.regNos.map(x => String(x || '').trim().toUpperCase()).filter(Boolean) : [];
+          const deletedBy = String(body.deletedBy || 'Billing Entry Staff').trim();
+
+          if (rawIds.length === 0 && rawRegNos.length === 0) {
+            return res.status(400).json({ success: false, message: 'No bill ID or Register No provided for deletion.' });
+          }
+
+          let deletedCount = 0;
+          try {
+            await db.query('BEGIN');
+            const targetRegs = new Set(rawRegNos);
+            if (rawIds.length > 0) {
+              const idLookup = await db.query(
+                `SELECT bill_register_no FROM new_bill_details WHERE id = ANY($1::bigint[])
+                 UNION
+                 SELECT bill_register_no FROM a1 WHERE id = ANY($1::bigint[])
+                 UNION
+                 SELECT bill_register_no FROM a4 WHERE id = ANY($1::bigint[])`,
+                [rawIds]
+              );
+              (idLookup.rows || []).forEach(r => {
+                if (r.bill_register_no) targetRegs.add(String(r.bill_register_no).trim().toUpperCase());
+              });
+            }
+            const regArr = Array.from(targetRegs);
+            if (regArr.length > 0) {
+              const dA1 = await db.query(`DELETE FROM a1 WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
+              const dA4 = await db.query(`DELETE FROM a4 WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
+              const dM = await db.query(`DELETE FROM new_bill_details WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
+              deletedCount = Math.max(dM.rowCount || 0, dA1.rowCount || 0, dA4.rowCount || 0);
+            } else if (rawIds.length > 0) {
+              const dM = await db.query(`DELETE FROM new_bill_details WHERE id = ANY($1::bigint[])`, [rawIds]);
+              deletedCount = dM.rowCount || 0;
+            }
+            await db.query('COMMIT');
+          } catch (delErr) {
+            await db.query('ROLLBACK').catch(() => {});
+            throw delErr;
+          }
+
+          const state = await fetchSynchronizedBillState();
+          return res.status(200).json({
+            ...state,
+            deletedCount,
+            message: `${deletedCount} bill(s) permanently deleted from Active Table and Central Master Table.`
           });
         }
 

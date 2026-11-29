@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check, Edit2, Pencil } from 'lucide-react';
+import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check, Edit2, Pencil, Layers, Database } from 'lucide-react';
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
+import CentralMasterTableView from '../components/CentralMasterTableView';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
@@ -793,6 +794,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [skippedDupNavInfo, setSkippedDupNavInfo] = useState(null);
+  const [registeredBillsViewMode, setRegisteredBillsViewMode] = useState('ACTIVE'); // 'ACTIVE' | 'MERGED_MASTER'
   const [invoiceDuplicateWarning, setInvoiceDuplicateWarning] = useState('');
   const [duplicateInvoiceDetails, setDuplicateInvoiceDetails] = useState(null);
   const [isManualEditAllowed, setIsManualEditAllowed] = useState(false);
@@ -4002,6 +4004,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <span>New Bill Details</span>
             </button>
             <button 
+              className={`bill-nav-item ${activeTab === 'MASTER_MERGED' ? 'active' : ''}`}
+              onClick={() => setActiveTab('MASTER_MERGED')}
+              title={isSidebarCollapsed ? "Master Table (Merged B1 + B4)" : ""}
+            >
+              <Layers size={20} style={{ flexShrink: 0 }} />
+              <span>Master Table (Merged)</span>
+            </button>
+            <button 
+              className={`bill-nav-item ${activeTab === 'MASTER_B1' ? 'active' : ''}`}
+              onClick={() => setActiveTab('MASTER_B1')}
+              title={isSidebarCollapsed ? "B1 Master Table (Assistant-1)" : ""}
+            >
+              <Database size={20} style={{ flexShrink: 0 }} />
+              <span>B1 Master Table</span>
+            </button>
+            <button 
+              className={`bill-nav-item ${activeTab === 'MASTER_B4' ? 'active' : ''}`}
+              onClick={() => setActiveTab('MASTER_B4')}
+              title={isSidebarCollapsed ? "B4 (CMCHIS) Master Table" : ""}
+            >
+              <Database size={20} style={{ flexShrink: 0 }} />
+              <span>B4 (CMCHIS) Master</span>
+            </button>
+            <button 
               className={`bill-nav-item ${activeTab === 'COMPANY_MASTER' ? 'active' : ''}`}
               onClick={() => setActiveTab('COMPANY_MASTER')}
               title={isSidebarCollapsed ? "Company Details" : ""}
@@ -4039,19 +4065,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
         <div className="bill-content-area" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           {isUnifiedView && (
-            <div style={{ display: 'flex', gap: '2rem', marginBottom: '1rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0', paddingLeft: '2rem', paddingTop: '1rem', flexShrink: 0 }}>
-              <button 
-                onClick={() => setActiveTab('NEW_BILL')}
-                style={{ background: 'none', border: 'none', borderBottom: activeTab === 'NEW_BILL' ? '3px solid #4f46e5' : '3px solid transparent', padding: '0.5rem 0', cursor: 'pointer', fontWeight: '600', color: activeTab === 'NEW_BILL' ? '#4f46e5' : '#64748b', fontSize: '1.05rem', transition: 'all 0.2s' }}
-              >
-                New Bill Entry
-              </button>
-              <button 
-                onClick={() => setActiveTab('COMPANY_MASTER')}
-                style={{ background: 'none', border: 'none', borderBottom: activeTab === 'COMPANY_MASTER' ? '3px solid #4f46e5' : '3px solid transparent', padding: '0.5rem 0', cursor: 'pointer', fontWeight: '600', color: activeTab === 'COMPANY_MASTER' ? '#4f46e5' : '#64748b', fontSize: '1.05rem', transition: 'all 0.2s' }}
-              >
-                Company Details
-              </button>
+            <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '0.75rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0', paddingLeft: '1.5rem', paddingTop: '0.75rem', flexShrink: 0 }}>
+              {[
+                { id: 'NEW_BILL', label: 'New Bill Entry' },
+                { id: 'MASTER_MERGED', label: 'Master Table (Merged)' },
+                { id: 'MASTER_B1', label: 'B1 Master Table' },
+                { id: 'MASTER_B4', label: 'B4 (CMCHIS) Master' },
+                { id: 'COMPANY_MASTER', label: 'Company Details' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  style={{ background: 'none', border: 'none', borderBottom: activeTab === t.id ? '3px solid #4f46e5' : '3px solid transparent', padding: '0.45rem 0', cursor: 'pointer', fontWeight: '700', color: activeTab === t.id ? '#4f46e5' : '#64748b', fontSize: '0.96rem', transition: 'all 0.2s' }}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
           )}
 
@@ -5880,7 +5909,43 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               {entryMode !== 'bulk' && (
               <div className="bill-table-list-container">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexShrink: 0, flexWrap: 'wrap', gap: '0.6rem' }}>
-                  <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '700', color: '#1e293b' }}>Registered Bills</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                    <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>Registered Bills</h3>
+                    <div style={{ display: 'inline-flex', backgroundColor: '#e2e8f0', borderRadius: '0.45rem', padding: '0.16rem', gap: '0.16rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setRegisteredBillsViewMode('ACTIVE')}
+                        style={{
+                          padding: '0.26rem 0.65rem',
+                          borderRadius: '0.35rem',
+                          border: 'none',
+                          backgroundColor: registeredBillsViewMode === 'ACTIVE' ? '#1e3a8a' : 'transparent',
+                          color: registeredBillsViewMode === 'ACTIVE' ? '#ffffff' : '#334155',
+                          fontWeight: '800',
+                          fontSize: '0.75rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Active Table ({filteredBills.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRegisteredBillsViewMode('MERGED_MASTER')}
+                        style={{
+                          padding: '0.26rem 0.65rem',
+                          borderRadius: '0.35rem',
+                          border: 'none',
+                          backgroundColor: registeredBillsViewMode === 'MERGED_MASTER' ? '#4338ca' : 'transparent',
+                          color: registeredBillsViewMode === 'MERGED_MASTER' ? '#ffffff' : '#334155',
+                          fontWeight: '800',
+                          fontSize: '0.75rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Merged Master (B1 + B4)
+                      </button>
+                    </div>
+                  </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                     <CompanyWiseBillReportModal
                       dashboardMode="BILLING_ENTRY"
@@ -5897,6 +5962,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </button>
                   </div>
                 </div>
+
+                {registeredBillsViewMode === 'MERGED_MASTER' ? (
+                  <CentralMasterTableView
+                    mode="MERGED"
+                    compact={true}
+                    resolveCompanyMaster={resolveCompanyMasterForBill}
+                    onSyncComplete={() => fetchBills(true)}
+                  />
+                ) : (
+                <>
 
                 {/* Filter and Stats Bar */}
                 <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem', alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }}>
@@ -6214,9 +6289,26 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </tbody>
                   </table>
                 </div>
+                </>
+                )}
               </div>
               )}
             </div>
+            </div>
+          )}
+
+          {(activeTab === 'MASTER_MERGED' || activeTab === 'MASTER_B1' || activeTab === 'MASTER_B4') && (
+            <div style={{ flexGrow: 1, overflowY: 'auto' }}>
+              <ErrorBoundary>
+                <CentralMasterTableView
+                  mode={activeTab === 'MASTER_B1' ? 'B1' : activeTab === 'MASTER_B4' ? 'B4' : 'MERGED'}
+                  compact={false}
+                  onModeChange={(m) => setActiveTab(m === 'B1' ? 'MASTER_B1' : m === 'B4' ? 'MASTER_B4' : 'MASTER_MERGED')}
+                  onOpenUpload={() => { setActiveTab('NEW_BILL'); setEntryMode('bulk'); }}
+                  resolveCompanyMaster={resolveCompanyMasterForBill}
+                  onSyncComplete={() => fetchBills(true)}
+                />
+              </ErrorBoundary>
             </div>
           )}
 
