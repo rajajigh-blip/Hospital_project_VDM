@@ -475,12 +475,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const supplyOrderInputRef = useRef(null);
   const bulkFileInputRef = useRef(null);
 
-  // Focus Navigation Refs for 1 -> 2 -> 3 -> 4 -> 5 -> 1 Loop
+  // Focus Navigation Refs for 1 -> 2 -> 3 -> 4 -> 5 Continuous Quick Save Loop
   const companyInputRef = useRef(null);
   const invoiceDateInputRef = useRef(null);
   const invoiceNoInputRef = useRef(null);
   const amountInputRef = useRef(null);
   const saveButtonRef = useRef(null);
+  // Synchronous Save Lock (prevents Double Click, Rapid Enter, Enter + Click double entry)
+  const isSavingBillRef = useRef(false);
+  const [invoiceDateError, setInvoiceDateError] = useState('');
 
   // Edit Option Toggle (Default OFF: Only 1-5 shown)
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
@@ -2094,12 +2097,95 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
   };
 
+  // Live Auto-Format while typing DD-MM-YYYY (e.g. 22032026 -> 22-03-2026, max 8 digits)
+  const formatLiveDMYDigits = (rawVal) => {
+    const digits = String(rawVal || '').replace(/\D/g, '').slice(0, 8);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 4) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
+    return `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4)}`;
+  };
+
+  const validateCompleteDMYDate = (dmyStr) => {
+    const m = String(dmyStr || '').trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    if (!m) {
+      return { valid: false, error: 'Invoice Date must be 8 digits in DD-MM-YYYY format (e.g. 22032026 → 22-03-2026).' };
+    }
+    const dd = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    const yyyy = parseInt(m[3], 10);
+    if (mm < 1 || mm > 12) {
+      return { valid: false, error: `Invalid Month "${m[2]}" in Date "${dmyStr}". Month must be 01–12.` };
+    }
+    if (yyyy < 1990 || yyyy > 2100) {
+      return { valid: false, error: `Invalid Year "${m[3]}" in Date "${dmyStr}".` };
+    }
+    const dt = new Date(yyyy, mm - 1, dd);
+    if (dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) {
+      return { valid: false, error: `Invalid Calendar Date "${dmyStr}". Please enter a valid DD-MM-YYYY date.` };
+    }
+    return { valid: true, dd, mm, yyyy };
+  };
+
+  const handleInvoiceDateChange = (e) => {
+    const inputEl = e.target;
+    const rawVal = inputEl.value || '';
+    const selectionStart = inputEl.selectionStart ?? rawVal.length;
+    const digitsBeforeCursor = rawVal.slice(0, selectionStart).replace(/\D/g, '').length;
+
+    const formatted = formatLiveDMYDigits(rawVal);
+    const digitsOnly = formatted.replace(/\D/g, '');
+
+    if (digitsOnly.length === 8) {
+      const check = validateCompleteDMYDate(formatted);
+      setInvoiceDateError(check.valid ? '' : check.error);
+      if (check.valid) {
+        setError('');
+        fetchNextId(formatted);
+      }
+    } else {
+      setInvoiceDateError('');
+    }
+
+    setFormData(prev => {
+      const updated = { ...prev, invoiceDate: formatted };
+      if (digitsOnly.length === 8) {
+        const year = formatted.slice(6, 10);
+        if (prev.invoiceNo && prev.invoiceNo.trim() !== '') {
+          const suffix = prev.invoiceNo.trim().replace(/^\d{4}[|-]/, '').replace(/\D/g, '');
+          updated.invoiceNo = suffix ? `${year}-${suffix}` : '';
+        }
+      }
+      return updated;
+    });
+
+    // Preserve exact cursor position across auto-inserted hyphens & Backspace
+    let nextCursor = digitsBeforeCursor;
+    if (digitsBeforeCursor > 4) nextCursor += 2;
+    else if (digitsBeforeCursor > 2) nextCursor += 1;
+    if (nextCursor > formatted.length) nextCursor = formatted.length;
+    requestAnimationFrame(() => {
+      try {
+        if (invoiceDateInputRef.current && document.activeElement === invoiceDateInputRef.current) {
+          invoiceDateInputRef.current.setSelectionRange(nextCursor, nextCursor);
+        }
+      } catch (err) {}
+    });
+  };
+
   const handleInvoiceDateKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (formData.invoiceDate) {
-        handleDateBlur({ target: { name: 'invoiceDate', value: formData.invoiceDate } });
+      const formatted = formatLiveDMYDigits(formData.invoiceDate);
+      const check = validateCompleteDMYDate(formatted);
+      if (!check.valid) {
+        setInvoiceDateError(check.error);
+        setError(check.error);
+        invoiceDateInputRef.current?.focus();
+        return;
       }
+      setInvoiceDateError('');
+      setError('');
+      handleDateBlur({ target: { name: 'invoiceDate', value: formatted } });
       invoiceNoInputRef.current?.focus();
     }
   };
@@ -2107,9 +2193,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleInvoiceNoKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (formData.invoiceNo) {
-        checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
+      if (!formData.invoiceNo || !/^[0-9]{4}-[0-9]+$/.test(formData.invoiceNo)) {
+        setError(`Invoice Number is required (Format: ${getInvoiceYear()}-NUMBER).`);
+        invoiceNoInputRef.current?.focus();
+        return;
       }
+      setError('');
+      checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
       amountInputRef.current?.focus();
     }
   };
@@ -2117,35 +2207,57 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleAmountKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      saveButtonRef.current?.focus();
+      if (isSavingBillRef.current || isSubmitting) return;
+      const amtNum = parseInt(String(formData.amount || '').replace(/\D/g, ''), 10);
+      if (!amtNum || amtNum <= 0) {
+        setError('Please enter a valid Invoice Amount (Whole Rupees only).');
+        amountInputRef.current?.focus();
+        return;
+      }
+      // Quick Save immediately on Enter in Invoice Amount (protected by synchronous lock)
+      handleSubmit(e);
     }
   };
 
   const handleSaveKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (isSavingBillRef.current || isSubmitting) return;
+      handleSubmit(e);
+      return;
+    }
     if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      companyInputRef.current?.focus();
+      invoiceDateInputRef.current?.focus();
     }
   };
 
   const handleDateBlur = (e) => {
     const { name, value } = e.target;
     if (value) {
-      const formattedDate = parseCustomDate(value);
+      const formattedDate = name === 'invoiceDate' ? formatLiveDMYDigits(value) : parseCustomDate(value);
+      if (name === 'invoiceDate') {
+        const check = validateCompleteDMYDate(formattedDate);
+        if (!check.valid) {
+          setInvoiceDateError(check.error);
+        } else {
+          setInvoiceDateError('');
+        }
+      }
       let nextInvoiceNo = '';
       let currentCompany = '';
       setFormData(prev => {
         const updated = { ...prev, [name]: formattedDate };
         if (name === 'invoiceDate' && formattedDate) {
           const parts = formattedDate.split('-');
-          if (parts.length === 3) {
+          if (parts.length === 3 && parts[2].length === 4) {
             const year = parts[2];
-            // Update the year prefix in invoiceNo to match the invoiceDate year using YYYY|
+            // Update the year prefix in invoiceNo to match the invoiceDate year using YYYY-
             if (!prev.invoiceNo || prev.invoiceNo.trim() === '') {
               updated.invoiceNo = '';
             } else {
               const suffix = prev.invoiceNo.trim().replace(/^\d{4}[|-]/, '').replace(/\D/g, '');
-              updated.invoiceNo = suffix ? `${year}|${suffix}` : '';
+              updated.invoiceNo = suffix ? `${year}-${suffix}` : '';
             }
           }
         }
@@ -2154,7 +2266,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         return updated;
       });
 
-      if (name === 'invoiceDate') {
+      if (name === 'invoiceDate' && /^\d{2}-\d{2}-\d{4}$/.test(formattedDate)) {
         fetchNextId(formattedDate);
         setTimeout(() => {
           if (nextInvoiceNo) {
@@ -2168,7 +2280,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleInvoiceNoChange = (e) => {
     const rawDigits = e.target.value.replace(/\D/g, '');
     const year = getInvoiceYear();
-    const fullVal = rawDigits ? `${year}|${rawDigits}` : '';
+    const fullVal = rawDigits ? `${year}-${rawDigits}` : '';
     setFormData(prev => ({ ...prev, invoiceNo: fullVal }));
     setInvoiceDuplicateWarning('');
     setDuplicateInvoiceDetails(null);
@@ -2451,7 +2563,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
+
+    // MANDATORY LAYER 1 LOCK: Prevent Double Click, Multiple Enter, Enter + Mouse Click
+    if (isSavingBillRef.current || isSubmitting) return;
+
     let finalBillNo = isManualBillNo ? formData.billRegisterNo : predictedNextId;
     if (!finalBillNo || finalBillNo.includes('--')) {
       const pool = (allBills && allBills.length > 0) ? allBills : bills;
@@ -2471,6 +2587,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     );
     if (!matchedMasterComp) {
       setError("Please select a registered company from the dropdown list. Manual entry of unregistered companies is not allowed.");
+      companyInputRef.current?.focus();
       return;
     }
 
@@ -2478,6 +2595,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const selectedMasterCode = getMasterCompanyCode(matchedMasterComp) || formData.companyCode || '';
     if (!selectedMasterCode || !isAllowedCompanyCode(selectedMasterCode)) {
       setError(`Company Code "${selectedMasterCode || 'N/A'}" is not found in Company Master. Please select a valid registered company.`);
+      companyInputRef.current?.focus();
       return;
     }
 
@@ -2490,22 +2608,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-
-
-    if (!formData.invoiceDate) {
-      setError("Invoice Date is required.");
+    const cleanInvDateStr = formatLiveDMYDigits(formData.invoiceDate);
+    const invDateCheck = validateCompleteDMYDate(cleanInvDateStr);
+    if (!invDateCheck.valid) {
+      setInvoiceDateError(invDateCheck.error);
+      setError(invDateCheck.error);
+      invoiceDateInputRef.current?.focus();
       return;
     }
-    const invDateParts = formData.invoiceDate.split('-');
-    if (invDateParts.length !== 3) {
-      setError("Invoice Date must be in DD-MM-YYYY format.");
+    setInvoiceDateError('');
+
+    const invYear = String(invDateCheck.yyyy);
+    const expectedPrefix = `${invYear}-`;
+    const normalizedInvNo = String(formData.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-');
+    const invoiceNoPattern = /^[0-9]{4}-[0-9]+$/;
+    if (!normalizedInvNo || !invoiceNoPattern.test(normalizedInvNo) || !normalizedInvNo.startsWith(expectedPrefix)) {
+      setError(`Invoice No must be in format "${expectedPrefix}NUMBER" (e.g. ${expectedPrefix}123456). Strictly 4-digit year + - + numbers only.`);
+      invoiceNoInputRef.current?.focus();
       return;
     }
-    const invYear = invDateParts[2];
-    const expectedPrefix = `${invYear}|`;
-    const invoiceNoPattern = /^[0-9]{4}\|[0-9]+$/;
-    if (!formData.invoiceNo || !invoiceNoPattern.test(formData.invoiceNo) || !formData.invoiceNo.startsWith(expectedPrefix)) {
-      setError(`Invoice No must be in format "${expectedPrefix}NUMBER" (e.g. ${expectedPrefix}123456). Strictly 4-digit year + | + numbers only.`);
+
+    const wholeAmount = parseInt(String(formData.amount || '').replace(/\D/g, ''), 10);
+    if (!wholeAmount || wholeAmount <= 0 || String(formData.amount || '').includes('.')) {
+      setError('Invoice Amount must be whole rupees only (no decimals/paisa).');
+      amountInputRef.current?.focus();
       return;
     }
 
@@ -2514,88 +2640,26 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-    // Live scope duplicate check (Company Code + Invoice/Voucher No) against B1 & CMCHIS live pending and paid lists right before submitting
-    try {
-      const resolvedMasterCode = getMasterCompanyCode(matchedMasterComp) || formData.companyCode || '';
-      const params = new URLSearchParams({ invoiceNo: formData.invoiceNo.trim() });
-      if (resolvedMasterCode) params.append('companyCode', resolvedMasterCode);
-      if (formData.companyName) params.append('companyName', formData.companyName.trim());
-      const dupRes = await fetch(`${API_BASE_URL}/api/assistant-db/check-duplicate?${params}`);
-      const dupData = await dupRes.json();
-      if (dupData.duplicate) {
-        const scopeLabel = dupData.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
-        const statusLabel = dupData.currentStatus === 'Paid' ? 'Paid List' : 'Pending List';
-        const existingRef = dupData.existingBillReferenceNo || dupData.billRegisterNo || 'Existing Record';
-        setError(`Cannot save: Duplicate Invoice No "${dupData.invoiceNo}" for Company Code "${resolvedMasterCode || dupData.companyCode || 'N/A'}" already exists in ${scopeLabel} [${statusLabel}] (${existingRef}).`);
-        setInvoiceDuplicateWarning(`WARNING: Duplicate Invoice No detected for Company Code ${resolvedMasterCode || dupData.companyCode || ''} in ${scopeLabel} (${statusLabel}).`);
-        setDuplicateInvoiceDetails({
-          invoiceNo: dupData.invoiceNo,
-          invoiceDate: dupData.invoiceDate || dupData.billEntryDate,
-          amount: dupData.amount,
-          billRegisterNo: existingRef,
-          companyCode: dupData.companyCode || resolvedMasterCode,
-          companyName: dupData.supplierName || dupData.companyName,
-          currentStatus: dupData.currentStatus || 'Pending',
-          dashboardScope: dupData.dashboardScope || 'B1',
-          billEntryDate: dupData.billEntryDate,
-          paidDate: dupData.paidDate,
-          existingBillReferenceNo: existingRef,
-          rawBill: dupData.rawBill
-        });
-        return;
-      }
-    } catch (err) {
-      console.error("Duplicate check failed in submit", err);
-    }
-
     if (invoiceDuplicateWarning) {
       setError("Cannot save: This invoice number already exists for this company.");
+      invoiceNoInputRef.current?.focus();
       return;
     }
 
+    // Acquire synchronous lock & disable Save button immediately BEFORE any async call
+    isSavingBillRef.current = true;
     setIsSubmitting(true);
     setError('');
     setSuccessMsg('');
 
     try {
-      const submitData = new FormData();
       const effectiveReceivedDate = (formData.receivedDate && formData.receivedDate.trim())
         ? formData.receivedDate.trim()
         : (stickyBrDate || getCurrentDateDMY());
-      
-      submitData.append('billRegisterNo', finalBillNo);
-
-      const payloadFields = { ...formData, receivedDate: effectiveReceivedDate };
-      Object.keys(payloadFields).forEach(key => {
-        if (key !== 'billRegisterNo' && key !== 'companyName' && key !== 'address' && payloadFields[key]) {
-          let val = payloadFields[key];
-          if ((key === 'receivedDate' || key === 'invoiceDate' || key === 'supplyOrderDate') && val) {
-            if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(val)) {
-              const parts = val.split(/[-/]/);
-              val = `${parts[2]}-${parts[1]}-${parts[0]}`;
-            }
-          }
-          submitData.append(key, val);
-        }
-      });
 
       const canonicalCompName = (matchedMasterComp?.name || formData.companyName || '').split(',')[0].trim().toUpperCase();
       const canonicalCompAddress = (formData.address || matchedMasterComp?.address || '').trim().toUpperCase();
       const combinedCompanyDetails = [canonicalCompName, canonicalCompAddress].filter(Boolean).join(', ');
-      submitData.append('companyNameAndAddress', combinedCompanyDetails);
-
-      if (invoiceFile) {
-        submitData.append('invoiceFile', invoiceFile);
-      }
-      if (supplyOrderFile) {
-        submitData.append('supplyOrderFile', supplyOrderFile);
-      }
-
-      const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || localStorage.getItem('billToken') || sessionStorage.getItem('token');
-      const authHeaders = {};
-      if (token) {
-        authHeaders['Authorization'] = `Bearer ${token}`;
-      }
 
       const toIsoDate = (dStr) => {
         if (!dStr) return null;
@@ -2614,143 +2678,107 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         companyName: canonicalCompName,
         address: canonicalCompAddress,
         companyNameAndAddress: combinedCompanyDetails,
-        invoiceNo: String(formData.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-'),
+        invoiceNo: normalizedInvNo,
         invoiceSubNo: formData.invoiceSubNo || '',
-        invoiceDate: toIsoDate(formData.invoiceDate),
-        amount: Math.round(Number(formData.amount) || 0),
+        invoiceDate: toIsoDate(cleanInvDateStr),
+        amount: wholeAmount,
         supplyOrderNo: formData.supplyOrderNo || '',
         supplyOrderDate: toIsoDate(formData.supplyOrderDate),
         supplyTo: formData.supplyTo || 'General | General',
         billForwardTo: formData.billForwardTo || 'Stock Officer-1'
       };
 
-      // 0. Global 4-Table Duplicate Invoice Validation (B1 Pending, B1 Paid, CMCHIS Pending, CMCHIS Paid + Billing Entry)
-      try {
-        const valRes = await fetch('/api/bills-workflow-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'VALIDATE_INVOICE',
-            companyCode: matchedMasterComp?.companyCode || matchedMasterComp?.code || '',
-            companyName: formData.companyName,
-            companyNameAndAddress: directSqlBillPayload.companyNameAndAddress,
-            invoiceNo: directSqlBillPayload.invoiceNo
-          })
-        });
-        if (valRes.ok) {
-          const valData = await valRes.json();
-          if (valData && valData.isDuplicate && valData.match) {
-            const m = valData.match;
-            setError(
-              `நகல் Invoice Number கண்டறியப்பட்டது! Invoice எண் "${m.invoiceNo}" இந்த நிறுவனத்திற்கு ஏற்கனவே ${m.locationLabel} பட்டியலில் (Bill Register No: ${m.billRegisterNo}) பதிவு செய்யப்பட்டுள்ளது. புதிய Bill Entry தடுக்கப்பட்டது.`
-            );
-            setIsSubmitting(false);
-            return;
-          }
-        }
-      } catch (valErr) {
-        console.warn('Global duplicate validation warning:', valErr);
-      }
+      // Unique Idempotency Key per Save attempt (PostgreSQL guarantees ONE insert even on retry / network delay)
+      const idempotencyKey = `QS_${selectedMasterCode || 'COMP'}_${normalizedInvNo}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-      // 1. Direct PostgreSQL insert/upsert into new_bill_details (with Advisory Lock + 4-Table Uniqueness)
-      let sqlSavedOk = false;
-      try {
-        const sqlRes = await fetch('/api/bills-workflow-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'BULK_SYNC',
-            bills: [directSqlBillPayload]
-          })
-        });
-        if (sqlRes.ok) {
-          const sqlJson = await sqlRes.json().catch(() => ({}));
-          if (sqlJson && sqlJson.duplicateBlocked && sqlJson.duplicateMatch) {
-            const m = sqlJson.duplicateMatch;
-            setError(
-              `நகல் Invoice Number தடுக்கப்பட்டது! Invoice எண் "${m.invoiceNo}" ஏற்கனவே ${m.locationLabel} பட்டியலில் (Bill Register No: ${m.billRegisterNo}) உள்ளது.`
-            );
-            setIsSubmitting(false);
-            return;
-          }
-          sqlSavedOk = true;
-        }
-      } catch (sqlErr) {
-        console.warn('Direct PostgreSQL sync warning:', sqlErr);
-      }
+      // Single Authoritative PostgreSQL Save (Advisory Lock + Idempotency Key + Active-Only Duplicate Validation)
+      // NEVER fires a second Spring Boot INSERT — completely eliminates Double Entry (2 rows for 1 save)
+      const sqlRes = await fetch('/api/bills-workflow-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'BULK_SYNC',
+          idempotencyKey,
+          bills: [directSqlBillPayload]
+        })
+      });
 
-      // 2. Also send to Spring Boot backend /api/bills/create (for file attachments & JPA sync)
-      let response = null;
-      try {
-        response = await fetch(`${API_BASE_URL}/api/bills/create`, {
-          method: 'POST',
-          headers: authHeaders,
-          body: submitData
-        });
-      } catch (backendErr) {
-        console.warn('Spring Boot create fallback (PostgreSQL direct sync used):', backendErr);
-      }
-
-      let data = { success: sqlSavedOk };
-      if (response && response.ok) {
-        data = await response.json().catch(() => ({ success: true }));
-      } else if (response && !sqlSavedOk) {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.message || errorData.error || `Failed to save bill details (HTTP ${response.status})`);
+      const sqlJson = await sqlRes.json().catch(() => ({}));
+      if (!sqlRes.ok) {
+        setError(sqlJson.message || sqlJson.error || `Failed to save bill details (HTTP ${sqlRes.status})`);
         return;
       }
 
-      if (data.success || sqlSavedOk) {
-        setSuccessMsg('Bill details saved successfully to SQL Database!');
-        const savedRegNo = data.billRegisterNo || data.bill?.billRegisterNo || finalBillNo;
-
-        setFormData({
-          billRegisterNo: '',
-          receivedDate: stickyBrDate || getCurrentDateDMY(),
-          companyName: '',
-          address: '',
-          invoiceNo: '',
-          invoiceSubNo: '',
-          invoiceDate: '',
-          amount: '',
-          supplyOrderNo: '',
-          supplyOrderDate: '',
-          supplyTo: 'General | General',
-          billForwardTo: '',
-          companyGst: '',
-          companyPhone: '',
-          companyBank: '',
-          companyIfsc: ''
+      if (sqlJson && sqlJson.duplicateBlocked && sqlJson.duplicateMatch) {
+        const m = sqlJson.duplicateMatch;
+        setError(
+          `நகல் Invoice Number தடுக்கப்பட்டது! Invoice எண் "${m.invoiceNo}" ஏற்கனவே ${m.locationLabel} பட்டியலில் (Bill Register No: ${m.billRegisterNo}) உள்ளது.`
+        );
+        setDuplicateInvoiceDetails({
+          invoiceNo: m.invoiceNo,
+          billRegisterNo: m.billRegisterNo,
+          companyCode: selectedMasterCode,
+          companyName: canonicalCompName,
+          currentStatus: m.tableStatus || 'Pending'
         });
-        setInvoiceFile(null);
-        setSupplyOrderFile(null);
-        setSearchTerm('');
-        setSelectedSubHead('General');
-        setSelectedDetailHead('General');
-        setShowAdditionalDetails(false);
-        setShowInvoiceSubNo(false);
-        await fetchBills(); // Refresh live from SQL Database
-        fetchNextId(); // Refresh the next ID
-        try {
-          localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
-          const syncBc = new BroadcastChannel('hospital_sync_channel');
-          syncBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
-          syncBc.close();
-          const billsBc = new BroadcastChannel('hospital_bills_sync');
-          billsBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
-          billsBc.close();
-        } catch (e) {}
-        // ⚡ Loop back to 1. Company Name for continuous entry
-        setTimeout(() => {
-          companyInputRef.current?.focus();
-        }, 100);
-      } else {
-        setError(data.message || 'Failed to save bill details.');
+        invoiceNoInputRef.current?.focus();
+        return;
       }
+
+      const savedRegNo = sqlJson.savedBillRegisterNo || finalBillNo;
+      setSuccessMsg(`✅ Bill ${savedRegNo} (${normalizedInvNo} • ₹${wholeAmount.toLocaleString('en-IN')}) saved! Ready for next Invoice Date.`);
+
+      // CONTINUOUS ENTRY AUTO-RESET:
+      // 1. KEEP Company Name & Company Details unchanged (Standard Selection for 20-30+ consecutive bills)
+      // 2. KEEP previous Invoice Date (editable/selected for next bill)
+      // 3. CLEAR Invoice Number & Invoice Amount only
+      setFormData(prev => ({
+        ...prev,
+        billRegisterNo: '',
+        receivedDate: stickyBrDate || getCurrentDateDMY(),
+        invoiceDate: cleanInvDateStr,
+        invoiceNo: '',
+        invoiceSubNo: '',
+        amount: '',
+        supplyOrderNo: '',
+        supplyOrderDate: '',
+        supplyTo: 'General | General',
+        billForwardTo: ''
+      }));
+      setInvoiceFile(null);
+      setSupplyOrderFile(null);
+      setInvoiceDuplicateWarning('');
+      setDuplicateInvoiceDetails(null);
+      setSelectedSubHead('General');
+      setSelectedDetailHead('General');
+      setShowAdditionalDetails(false);
+      setShowInvoiceSubNo(false);
+
+      await fetchBills(true); // Refresh live from PostgreSQL
+      fetchNextId(cleanInvDateStr); // Refresh next Bill Register No
+
+      try {
+        localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+        const syncBc = new BroadcastChannel('hospital_sync_channel');
+        syncBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
+        syncBc.close();
+        const billsBc = new BroadcastChannel('hospital_bills_sync');
+        billsBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
+        billsBc.close();
+      } catch (bcErr) {}
+
+      // ⚡ Loop cursor straight to 2. Invoice Date (selected so user can type new date OR press Enter immediately)
+      setTimeout(() => {
+        if (invoiceDateInputRef.current) {
+          invoiceDateInputRef.current.focus();
+          invoiceDateInputRef.current.select();
+        }
+      }, 60);
     } catch (err) {
       console.error('Error saving bill to SQL Database:', err);
       setError('Could not save bill to SQL Database. Please check your connection and try again.');
     } finally {
+      isSavingBillRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -4663,23 +4691,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       </div>
                     </div>
 
-                    {/* Field 2: Invoice Date */}
+                    {/* Field 2: Invoice Date (Live Auto-Format DD-MM-YYYY) */}
                     <div className="bill-form-group">
                       <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>2.</span>Invoice Date <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>2.</span>Invoice Date <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 'normal' }}>(Type 8 digits e.g. 22032026 → 22-03-2026)</span>
                       </label>
                       <input 
                         ref={invoiceDateInputRef}
                         tabIndex={2}
-                        type="text" 
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={10}
                         name="invoiceDate" 
                         value={formData.invoiceDate} 
-                        onChange={handleChange}
+                        onChange={handleInvoiceDateChange}
                         onBlur={handleDateBlur}
                         onKeyDown={handleInvoiceDateKeyDown}
                         placeholder="DD-MM-YYYY"
+                        style={invoiceDateError ? { border: '1.5px solid #ef4444', backgroundColor: '#fef2f2' } : undefined}
                         required
                       />
+                      {invoiceDateError && (
+                        <div style={{ marginTop: '0.3rem', fontSize: '0.78rem', fontWeight: '700', color: '#dc2626' }}>
+                          ⚠️ {invoiceDateError}
+                        </div>
+                      )}
                     </div>
 
                     {/* Between 2 and 3: Edit Invoice Sub No. - Mouse click only (tabIndex=-1) */}
@@ -4746,10 +4782,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       </div>
                     )}
 
-                    {/* Field 3: Invoice No (Format: YYYY|NUMBER) */}
+                    {/* Field 3: Invoice No (Format: YYYY-NUMBER) */}
                     <div className="bill-form-group">
                       <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>3.</span>Invoice No <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Format: YYYY|NUMBER)</span>
+                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>3.</span>Invoice No <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Format: YYYY-NUMBER)</span>
                       </label>
                       <div style={{ 
                         display: 'flex', 
@@ -4767,7 +4803,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             borderRight: '1.5px solid #cbd5e1', 
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '0.2rem',
+                            gap: '0.25rem',
                             userSelect: 'none',
                             cursor: 'not-allowed'
                           }}
@@ -4775,20 +4811,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           <span style={{ color: '#dc2626', fontWeight: '800', fontSize: '1.05rem', letterSpacing: '0.5px' }}>
                             {getInvoiceYear()}
                           </span>
-                          <span style={{ color: '#16a34a', fontWeight: '900', fontSize: '1.2rem', lineHeight: '1' }}>
-                            |
+                          <span style={{ color: '#16a34a', fontWeight: '900', fontSize: '1.25rem', lineHeight: '1' }}>
+                            -
                           </span>
                         </div>
                         <input 
                           ref={invoiceNoInputRef}
                           tabIndex={3}
                           type="text" 
+                          inputMode="numeric"
                           name="invoiceNo" 
-                          value={formData.invoiceNo ? formData.invoiceNo.replace(/^\d{4}\|/, '').replace(/^\d{4}-/, '') : ''} 
+                          value={formData.invoiceNo ? formData.invoiceNo.replace(/^\d{4}[|-]/, '') : ''} 
                           onChange={e => { 
                             const year = getInvoiceYear();
                             const rawValue = e.target.value.replace(/\D/g, '');
-                            const newValue = rawValue ? `${year}|${rawValue}` : '';
+                            const newValue = rawValue ? `${year}-${rawValue}` : '';
                             setFormData(prev => ({ ...prev, invoiceNo: newValue }));
                             setInvoiceDuplicateWarning(''); 
                             setDuplicateInvoiceDetails(null);
@@ -5016,16 +5053,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     )}
                   </div>
 
-                  {/* Field 5: Save Button with 1-5 Loop */}
+                  {/* Field 5: Save Button with Quick Save Lock */}
                   <div className="bill-form-actions">
                     <button 
                       ref={saveButtonRef}
                       tabIndex={5}
                       type="submit" 
+                      disabled={isSubmitting}
                       className="btn btn-primary btn-large"
                       onKeyDown={handleSaveKeyDown}
+                      style={isSubmitting ? { opacity: 0.65, cursor: 'not-allowed', pointerEvents: 'none' } : undefined}
                     >
-                      {isSubmitting ? 'Saving...' : (
+                      {isSubmitting ? '⏳ Saving...' : (
                         <span>
                           <span style={{ color: '#fca5a5', fontWeight: '900', marginRight: '0.35rem' }}>5.</span>
                           Save

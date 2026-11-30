@@ -4116,14 +4116,44 @@ export default async function handler(req, res) {
 
         if (action === 'BULK_SYNC') {
           const uploadedBills = Array.isArray(body.bills) ? body.bills : [];
-          // Transaction + Advisory Lock prevents race-condition duplicates during concurrent submissions
+          const idempotencyKey = body.idempotencyKey ? String(body.idempotencyKey).trim().slice(0, 128) : '';
+          // Transaction + Advisory Lock + Idempotency Key prevents race-condition duplicates during concurrent / double submissions
           let skippedDuplicates = 0;
           let firstDuplicateMatch = null;
+          let idempotentReplayRegNo = null;
           const rowsToInsert = [];
 
           try {
             await db.query('BEGIN');
             await db.query(`SELECT pg_advisory_xact_lock(hashtext('ghvdm_global_invoice_unique_lock'))`);
+
+            if (idempotencyKey) {
+              await db.query(
+                `CREATE TABLE IF NOT EXISTS bill_save_idempotency (
+                  idempotency_key TEXT PRIMARY KEY,
+                  bill_register_no TEXT,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )`
+              );
+              const idemCheck = await db.query(
+                `SELECT bill_register_no FROM bill_save_idempotency WHERE idempotency_key = $1`,
+                [idempotencyKey]
+              );
+              if ((idemCheck.rows || []).length > 0) {
+                idempotentReplayRegNo = idemCheck.rows[0].bill_register_no || null;
+                await db.query('COMMIT');
+                const state = await fetchSynchronizedBillState();
+                return res.status(200).json({
+                  ...state,
+                  insertedCount: 0,
+                  skippedDuplicates: 0,
+                  idempotentReplay: true,
+                  savedBillRegisterNo: idempotentReplayRegNo,
+                  duplicateBlocked: false,
+                  duplicateMatch: null
+                });
+              }
+            }
 
             // Check ONLY Active Pending & Active Paid Bills across Billing Entry, B1 (a1), and CMCHIS (a4)
             const existingRegsRes = await db.query(
@@ -4241,6 +4271,15 @@ export default async function handler(req, res) {
               );
             }
 
+            if (idempotencyKey && rowsToInsert.length > 0) {
+              await db.query(
+                `INSERT INTO bill_save_idempotency (idempotency_key, bill_register_no)
+                 VALUES ($1, $2)
+                 ON CONFLICT (idempotency_key) DO NOTHING`,
+                [idempotencyKey, rowsToInsert[0][0] || null]
+              );
+            }
+
             await db.query('COMMIT');
           } catch (bulkErr) {
             await db.query('ROLLBACK').catch(() => {});
@@ -4252,6 +4291,7 @@ export default async function handler(req, res) {
             ...state,
             insertedCount: rowsToInsert.length,
             skippedDuplicates,
+            savedBillRegisterNo: rowsToInsert[0]?.[0] || idempotentReplayRegNo || null,
             duplicateBlocked: uploadedBills.length === 1 && skippedDuplicates > 0,
             duplicateMatch: firstDuplicateMatch
           });
