@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Database, Clock, Search, Download, ShieldCheck } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { getDbMasterRecords } from '../utils/dbMasterStore';
+import { getDbMasterRecords, reconcileDbMasterFromPostgres } from '../utils/dbMasterStore';
 
 export default function DbMaster521View() {
   const [records, setRecords] = useState(() => getDbMasterRecords());
@@ -12,20 +12,57 @@ export default function DbMaster521View() {
     setRecords(getDbMasterRecords());
   }, []);
 
+  const syncFromPostgres = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/bills-workflow-sync?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data) return;
+      const liveBills = [
+        ...(Array.isArray(data.a1Bills) ? data.a1Bills : []),
+        ...(Array.isArray(data.a4Bills) ? data.a4Bills : []),
+        ...(Array.isArray(data.a1PaidBills) ? data.a1PaidBills : []),
+        ...(Array.isArray(data.a4PaidBills) ? data.a4PaidBills : []),
+        ...(Array.isArray(data.allMasterBills) ? data.allMasterBills : []),
+      ];
+      if (liveBills.length > 0) {
+        const reconciled = reconcileDbMasterFromPostgres(liveBills);
+        setRecords(reconciled);
+      }
+    } catch (e) {}
+  }, []);
+
   useEffect(() => {
     reloadRecords();
+    syncFromPostgres();
     const onCustom = () => reloadRecords();
+    const onStorage = (ev) => {
+      if (!ev || ev.key === 'ghvdm_db_master_auto_save_v1') reloadRecords();
+    };
     window.addEventListener('ghvdm_db_master_updated', onCustom);
+    window.addEventListener('storage', onStorage);
     let bc = null;
+    let billsBc = null;
     try {
       bc = new BroadcastChannel('ghvdm_db_master_sync');
       bc.onmessage = () => reloadRecords();
     } catch (e) {}
+    try {
+      billsBc = new BroadcastChannel('hospital_bills_sync');
+      billsBc.onmessage = (ev) => {
+        if (ev?.data?.type === 'BILL_UPDATED') {
+          reloadRecords();
+          syncFromPostgres();
+        }
+      };
+    } catch (e) {}
     return () => {
       window.removeEventListener('ghvdm_db_master_updated', onCustom);
+      window.removeEventListener('storage', onStorage);
       try { if (bc) bc.close(); } catch (e) {}
+      try { if (billsBc) billsBc.close(); } catch (e) {}
     };
-  }, [reloadRecords]);
+  }, [reloadRecords, syncFromPostgres]);
 
   const summary = useMemo(() => {
     const all = records;

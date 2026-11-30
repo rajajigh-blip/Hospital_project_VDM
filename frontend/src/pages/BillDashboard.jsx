@@ -6,7 +6,7 @@ import CompanyMasterView from './CompanyMasterView';
 import CentralMasterTableView from '../components/CentralMasterTableView';
 import DbMaster521View from '../components/DbMaster521View';
 import B1DbMasterView from '../components/B1DbMasterView';
-import { autoSaveToDbMaster, markForwardedInDbMaster, deleteFromDbMaster } from '../utils/dbMasterStore';
+import { autoSaveToDbMaster, markForwardedInDbMaster, deleteFromDbMaster, updateInDbMaster } from '../utils/dbMasterStore';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
@@ -1803,6 +1803,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             : list;
         setBills(prev => patchList(prev));
         setAllBills(prev => patchList(prev));
+        // Sync edited bill immediately into DB MASTER — Auto Save Registry (recalculates Running Total, keeps count exact)
+        try {
+          updateInDbMaster(editingBill || {}, payload);
+        } catch (e) {}
         try {
           const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
           const updatedStored = stored.map(s => {

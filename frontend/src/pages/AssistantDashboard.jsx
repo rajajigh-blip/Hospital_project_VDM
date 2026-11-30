@@ -10,6 +10,7 @@ import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
 import BillingDbBackupView from '../components/BillingDbBackupView';
 import B1DbMasterView from '../components/B1DbMasterView';
+import { updateInDbMaster } from '../utils/dbMasterStore';
 import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
@@ -1149,6 +1150,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       setPaidBills(prev => patchList(prev));
       setForwardedBills(prev => patchList(prev));
       setReceivedFilteredBills(prev => (Array.isArray(prev) ? patchList(prev) : prev));
+
+      // Sync edited bill immediately into DB MASTER — Auto Save Registry (recalculates Running Total, keeps count exact)
+      try {
+        updateInDbMaster(originalBill || {}, updatedFields);
+      } catch (e) {}
 
       try {
         const syncBc = new BroadcastChannel('hospital_bills_sync');
