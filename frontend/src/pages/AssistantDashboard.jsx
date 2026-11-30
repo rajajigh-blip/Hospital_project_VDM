@@ -826,62 +826,70 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     return '';
   };
 
-  // Duplicate Invoice Prevention across BOTH Pending & Paid Bill Tables
-  const checkDuplicateInvoiceAcrossPendingAndPaid = (companyCodeVal, companyNameVal, invoiceNoVal, excludeBillId = null) => {
-    const normInv = String(invoiceNoVal || '').trim().toUpperCase();
+  // Duplicate Invoice Prevention: LIVE PENDING BILLS + LIVE PAID BILLS ONLY (NEVER old DB / backups / hidden / forwarded / archived)
+  const checkDuplicateInvoiceAcrossPendingAndPaid = (
+    companyCodeVal,
+    companyNameVal,
+    invoiceNoVal,
+    excludeBillId = null,
+    excludeBillRegisterNo = null
+  ) => {
+    const normInv = String(invoiceNoVal || '').trim().replace(/\s+/g, '').replace(/[|/]/g, '-').toUpperCase();
     if (!normInv) return null;
     const normCode = String(companyCodeVal || '').trim().toUpperCase();
-    const normComp = String(companyNameVal || '').split(',')[0].trim().toUpperCase();
+    const normComp = String(companyNameVal || '').split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const exclReg = String(excludeBillRegisterNo || '').trim().toUpperCase();
 
+    // FINAL RULE: Strictly ONLY the two Live Lists displayed on screen (Pending Bills List + Paid Bills List)
     const combinedPool = [
-      ...(bills || []),
-      ...(allBills || []),
-      ...(paidBills || []),
-      ...(forwardedBills || [])
+      ...(bills || []).map(b => ({ ...b, __liveSourceList: 'Pending' })),
+      ...(paidBills || []).map(b => ({ ...b, __liveSourceList: 'Paid' }))
     ];
-    const seenIds = new Set();
+
+    const seenKeys = new Set();
     for (const item of combinedPool) {
       if (!item) continue;
-      if (excludeBillId != null && String(item.id) === String(excludeBillId)) continue;
-      if (item.id != null) {
-        if (seenIds.has(String(item.id))) continue;
-        seenIds.add(String(item.id));
-      }
-      const itemInv = String(item.invoiceNo || item.invoiceNumber || '').trim().toUpperCase();
+      const itemReg = String(item.billRegisterNo || item.billRegisterNumber || '').trim().toUpperCase();
+      if (excludeBillId != null && item.id != null && String(item.id) === String(excludeBillId)) continue;
+      if (exclReg && itemReg && itemReg === exclReg) continue;
+
+      const dedupKey = `${item.__liveSourceList}_${itemReg || item.id || ''}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      const itemInv = String(item.invoiceNo || item.invoiceNumber || '').trim().replace(/\s+/g, '').replace(/[|/]/g, '-').toUpperCase();
       if (!itemInv || itemInv !== normInv) continue;
 
       const itemCode = String(item.companyCode || '').trim().toUpperCase();
-      const itemComp = String(item.companyName || item.companyNameAndAddress || '').split(',')[0].trim().toUpperCase();
+      const itemComp = String(item.companyName || item.companyNameAndAddress || '').split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
       const sameCompany =
         (normCode && itemCode && normCode === itemCode) ||
         (normComp && itemComp && normComp === itemComp);
 
       if (sameCompany) {
-        const isPaidItem =
-          String(item.pendingPaid || '').toLowerCase() === 'paid' ||
-          item.status === 'PAID_CLOSED';
         return {
           bill: item,
           invoiceNo: String(invoiceNoVal || item.invoiceNo || '').trim(),
           billRegisterNo: String(item.billRegisterNo || item.billRegisterNumber || '—').trim(),
-          tableStatus: isPaidItem ? 'Paid' : 'Pending'
+          tableStatus: item.__liveSourceList === 'Paid' ? 'Paid' : 'Pending'
         };
       }
     }
     return null;
   };
 
-  // Live Duplicate Check for Edit Bill Entry Modal (B1 & CMCHIS)
+  // Live Duplicate Check for Edit Bill Entry Modal (B1 & CMCHIS — Live Pending + Live Paid ONLY)
   const liveEditBillDuplicate = useMemo(() => {
     if (!editBillModalData) return null;
     return checkDuplicateInvoiceAcrossPendingAndPaid(
       editBillModalData.companyCode,
       editBillModalData.companyNameAndAddress,
       editBillModalData.invoiceNo,
-      editBillModalData.id
+      editBillModalData.id,
+      editBillModalData.originalBill?.billRegisterNo || editBillModalData.billRegisterNo
     );
-  }, [editBillModalData, bills, allBills, paidBills, forwardedBills]);
+  }, [editBillModalData, bills, paidBills]);
 
   const isEditBillSaveDisabled =
     editBillSaving ||
@@ -906,7 +914,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       resolvedCode,
       resolvedCompName,
       bill.invoiceNo || '',
-      bill.id
+      bill.id,
+      bill.billRegisterNo
     );
 
     setEditBillDuplicateError('');
@@ -949,7 +958,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setEditBillDuplicateError('');
     setEditBillVerifyMessage('');
     if (editBillModalData) {
-      const dup = checkDuplicateInvoiceAcrossPendingAndPaid(cleanCode, nextCompName, editBillModalData.invoiceNo, editBillModalData.id);
+      const dup = checkDuplicateInvoiceAcrossPendingAndPaid(
+        cleanCode,
+        nextCompName,
+        editBillModalData.invoiceNo,
+        editBillModalData.id,
+        editBillModalData.originalBill?.billRegisterNo || editBillModalData.billRegisterNo
+      );
       if (dup) setEditBillDuplicatePopup(dup);
     }
   };
@@ -962,7 +977,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       editBillModalData.companyCode,
       editBillModalData.companyNameAndAddress,
       editBillModalData.invoiceNo,
-      editBillModalData.id
+      editBillModalData.id,
+      editBillModalData.originalBill?.billRegisterNo || editBillModalData.billRegisterNo
     );
     if (dup) {
       setEditBillDuplicatePopup(dup);
@@ -1023,37 +1039,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
-    // Strict Duplicate Invoice Prevention across BOTH local & Global 4 PostgreSQL Tables (B1 Pending/Paid + CMCHIS Pending/Paid)
-    const dup = checkDuplicateInvoiceAcrossPendingAndPaid(companyCode, companyNameAndAddress, invoiceNo, id);
+    // FINAL RULE: LIVE PENDING BILLS + LIVE PAID BILLS = ONLY DUPLICATE VALIDATION SOURCE
+    // Do NOT compare against old DB Master / backups / hidden / deleted / other dashboards
+    const dup = checkDuplicateInvoiceAcrossPendingAndPaid(
+      companyCode,
+      companyNameAndAddress,
+      invoiceNo,
+      id,
+      originalBill?.billRegisterNo || billRegisterNo
+    );
     if (dup) {
       setEditBillDuplicatePopup(dup);
       return;
     }
-    try {
-      const globalValRes = await fetch('/api/bills-workflow-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'VALIDATE_INVOICE',
-          companyCode,
-          companyNameAndAddress,
-          invoiceNo,
-          excludeBillRegisterNo: originalBill?.billRegisterNo || billRegisterNo
-        })
-      });
-      if (globalValRes.ok) {
-        const gData = await globalValRes.json();
-        if (gData && gData.isDuplicate && gData.match) {
-          setEditBillDuplicatePopup({
-            invoiceNo: gData.match.invoiceNo,
-            billRegisterNo: gData.match.billRegisterNo,
-            tableStatus: gData.match.tableStatus,
-            locationLabel: gData.match.locationLabel
-          });
-          return;
-        }
-      }
-    } catch (e) {}
 
     setEditBillSaving(true);
     try {
@@ -15898,7 +15896,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         editBillModalData.companyCode,
                         editBillModalData.companyNameAndAddress,
                         editBillModalData.invoiceNo,
-                        editBillModalData.id
+                        editBillModalData.id,
+                        editBillModalData.originalBill?.billRegisterNo || editBillModalData.billRegisterNo
                       );
                       if (dup) setEditBillDuplicatePopup(dup);
                     }}

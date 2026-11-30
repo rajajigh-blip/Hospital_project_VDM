@@ -4578,15 +4578,67 @@ export default async function handler(req, res) {
             return res.status(400).json({ success: false, message: 'Bill ID or Register No is required to update.' });
           }
 
-          // Active-Only Duplicate Check (Company + Invoice No, excluding this bill itself)
+          // Duplicate Check (Company + Invoice No, excluding this bill itself)
+          // For B1 (A1) & CMCHIS (A4): LIVE PENDING BILLS + LIVE PAID BILLS ONLY (NEVER old DB / new_bill_details / hidden / deleted / returned / forwarded)
           if (cleanInv && compAddr) {
-            const dupMatch = await findGlobalDuplicateAcrossAllTables({
-              companyCode: body.companyCode,
-              companyName: body.companyName,
-              companyNameAndAddress: compAddr,
-              invoiceNo: cleanInv,
-              excludeBillRegisterNo: origReg || newReg
-            });
+            let dupMatch = null;
+            if (sourceTbl === 'A1' || sourceTbl === 'A4') {
+              const liveTable = sourceTbl === 'A4' ? 'a4' : 'a1';
+              const targetInvNorm = normInvStrict(cleanInv);
+              const targetCompNorm = normCompanyKey(body.companyName || compAddr);
+              const exclOrig = String(origReg || '').trim().toUpperCase();
+              const exclNew = String(newReg || '').trim().toUpperCase();
+              const liveRes = await db.query(
+                `SELECT DISTINCT ON (UPPER(TRIM(bill_register_no)))
+                        id, bill_register_no, company_name_address, invoice_no, pending_paid, status
+                 FROM ${liveTable}
+                 WHERE bill_register_no IS NOT NULL AND TRIM(bill_register_no) <> ''
+                   AND COALESCE(TRIM(invoice_no), '') <> ''
+                 ORDER BY UPPER(TRIM(bill_register_no)), id DESC`
+              );
+              for (const row of liveRes.rows || []) {
+                const st = String(row.status || '').toUpperCase();
+                const pp = String(row.pending_paid || '').toUpperCase();
+                const isPaid = st === 'PAID_CLOSED' || pp === 'PAID';
+                const isExcludedStatus =
+                  /(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED)/.test(st) ||
+                  (!isPaid && (
+                    st.includes('JAO') ||
+                    st.includes('FORWARDED_TO_OS') ||
+                    st.includes('FORWARDED_TO_DISTRIBUTE') ||
+                    st.includes('FORWARDED_TO_SUPERINTENDENT') ||
+                    st.startsWith('RETURNED') ||
+                    st.includes('PUSHBACK')
+                  ));
+                if (isExcludedStatus) continue;
+
+                const rowReg = String(row.bill_register_no || '').trim().toUpperCase();
+                if (billId > 0 && Number(row.id) === billId) continue;
+                if ((exclOrig && rowReg === exclOrig) || (exclNew && rowReg === exclNew)) continue;
+
+                const rowInv = normInvStrict(row.invoice_no);
+                if (!rowInv || rowInv !== targetInvNorm) continue;
+
+                const rowComp = normCompanyKey(row.company_name_address);
+                if (targetCompNorm && rowComp && targetCompNorm === rowComp) {
+                  dupMatch = {
+                    invoiceNo: String(row.invoice_no || cleanInv).trim(),
+                    billRegisterNo: String(row.bill_register_no || '—').trim(),
+                    tableStatus: isPaid ? 'Paid' : 'Pending',
+                    locationLabel: `${sourceTbl === 'A4' ? 'CMCHIS' : 'B1 Assistant'} (${isPaid ? 'Paid Bills' : 'Pending Bills'})`
+                  };
+                  break;
+                }
+              }
+            } else {
+              dupMatch = await findGlobalDuplicateAcrossAllTables({
+                companyCode: body.companyCode,
+                companyName: body.companyName,
+                companyNameAndAddress: compAddr,
+                invoiceNo: cleanInv,
+                excludeBillRegisterNo: origReg || newReg
+              });
+            }
             if (dupMatch) {
               return res.status(409).json({
                 success: false,
