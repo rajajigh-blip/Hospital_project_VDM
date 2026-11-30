@@ -2767,13 +2767,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         billsBc.close();
       } catch (bcErr) {}
 
-      // ⚡ Loop cursor straight to 2. Invoice Date (selected so user can type new date OR press Enter immediately)
-      setTimeout(() => {
-        if (invoiceDateInputRef.current) {
-          invoiceDateInputRef.current.focus();
-          invoiceDateInputRef.current.select();
+      // Save Success Confirmation Modal will auto-focus "OK – CONTINUE" so pressing Enter dismisses it and focuses 2. Invoice Date
+      try {
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
         }
-      }, 60);
+      } catch (blurErr) {}
     } catch (err) {
       console.error('Error saving bill to SQL Database:', err);
       setError('Could not save bill to SQL Database. Please check your connection and try again.');
@@ -6838,7 +6837,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           }
         } : null}
         confirmLabel="OK – CONTINUE"
-        onConfirm={() => { setError(''); setSuccessMsg(''); setSkippedDupNavInfo(null); }}
+        onConfirm={() => {
+          const wasSuccess = Boolean(successMsg && !error);
+          setError('');
+          setSuccessMsg('');
+          setSkippedDupNavInfo(null);
+          if (wasSuccess) {
+            setTimeout(() => {
+              if (invoiceDateInputRef.current) {
+                invoiceDateInputRef.current.focus();
+                invoiceDateInputRef.current.select();
+              }
+            }, 30);
+          }
+        }}
       />
 
       {/* Bulk Bill Upload Success Popup (Appears ONLY after successful SQL Database insertion) */}

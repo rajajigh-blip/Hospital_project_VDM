@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, ShieldCheck, Check, Info } from 'lucide-react';
 
 /**
  * Reusable Premium Glassmorphism Modal for Success, Warning, Error, and Confirmation messages.
- * Closes ONLY when the user explicitly clicks the action button (never on backdrop click).
+ * Closes ONLY when the user explicitly clicks the action button or presses Enter (never on backdrop click).
  */
 export default function PremiumStatusModal({
   isOpen,
@@ -20,6 +20,28 @@ export default function PremiumStatusModal({
   onConfirm,
   onCancel,
 }) {
+  const confirmBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const focusTimer = setTimeout(() => {
+      confirmBtnRef.current?.focus();
+    }, 30);
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof onConfirm === 'function') onConfirm();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isOpen, onConfirm]);
+
   if (!isOpen) return null;
 
   const palette = {
@@ -361,7 +383,9 @@ export default function PremiumStatusModal({
             </button>
           )}
           <button
+            ref={confirmBtnRef}
             type="button"
+            autoFocus
             onClick={onConfirm}
             style={{
               flex: 1,
