@@ -484,6 +484,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   // Synchronous Save Lock (prevents Double Click, Rapid Enter, Enter + Click double entry)
   const isSavingBillRef = useRef(false);
   const [invoiceDateError, setInvoiceDateError] = useState('');
+  // Auto-hide Company Details summary card when cursor enters Invoice Date / No / Amount
+  const [hideCompanyDetailsCard, setHideCompanyDetailsCard] = useState(false);
 
   // Edit Option Toggle (Default OFF: Only 1-5 shown)
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
@@ -2194,13 +2196,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (!formData.invoiceNo || !/^[0-9]{4}-[0-9]+$/.test(formData.invoiceNo)) {
-        setError(`Invoice Number is required (Format: ${getInvoiceYear()}-NUMBER).`);
+        setError(`Invoice Number is required (Format: ${getInvoiceYear()}-NUMBER, numbers 0-9 only).`);
         invoiceNoInputRef.current?.focus();
         return;
       }
       setError('');
       checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
       amountInputRef.current?.focus();
+      return;
+    }
+    // Strictly allow ONLY 0-9 digits + navigation/edit keys; BLOCK Space, *, -, /, >, A-Z, and all special characters
+    const allowedNavKeys = ['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (allowedNavKeys.includes(e.key) || e.ctrlKey || e.metaKey) {
+      return;
+    }
+    if (!/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
     }
   };
 
@@ -2345,6 +2356,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setSearchTerm(String(company.name || ''));
       setShowCompanyDropdown(false);
       setCompanyValidationError('');
+      setHideCompanyDetailsCard(false);
       
       setFormData(prev => ({
         ...prev,
@@ -4292,408 +4304,365 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               style={{
                 flex: 1,
                 minHeight: 0,
-                ...(entryMode === 'bulk'
-                  ? { display: 'flex', flexDirection: 'column', gridTemplateColumns: '1fr', width: '100%', maxWidth: '100%' }
-                  : {})
+                display: 'flex',
+                flexDirection: 'column',
+                gridTemplateColumns: '1fr',
+                gap: '0.85rem',
+                width: '100%',
+                maxWidth: '100%',
+                overflowY: 'auto',
+                paddingRight: '0.2rem'
               }}
             >
-              {/* Left Column: Form Section (Expands to Full Screen Width in Bulk Upload Mode) */}
+              {/* TOP: Full-Width Billing Entry Quick Entry Form (or Bulk Upload Mode) */}
               <div
                 className="bill-form-scroll-container"
-                style={
-                  entryMode === 'bulk'
-                    ? { width: '100%', maxWidth: '100%', flex: '1 1 100%', minWidth: 0, borderRight: 'none', paddingRight: '0.25rem', paddingTop: '0.2rem' }
-                    : undefined
-                }
+                style={{
+                  width: '100%',
+                  maxWidth: '100%',
+                  flex: entryMode === 'bulk' ? '1 1 100%' : '0 0 auto',
+                  height: entryMode === 'bulk' ? '100%' : 'auto',
+                  overflow: entryMode === 'bulk' ? 'auto' : 'visible',
+                  minWidth: 0,
+                  borderRight: 'none',
+                  padding: entryMode === 'bulk' ? '0.2rem 0.25rem 0.5rem 0' : '0'
+                }}
               >
                 {entryMode !== 'bulk' && (
-                <div className="bill-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '1.1rem' }}>
-                  <div>
-                    <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: '800', color: '#1e293b' }}>New Bill Entry</h1>
-                    <p style={{ margin: '0.15rem 0 0 0', color: '#64748b', fontSize: '0.82rem' }}>Register the bill entry by system</p>
+                <div
+                  className="bill-page-header"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.6rem',
+                    marginBottom: '0.7rem',
+                    background: 'linear-gradient(135deg, #0f294a 0%, #1e3a8a 100%)',
+                    color: '#ffffff',
+                    padding: '0.6rem 1rem',
+                    borderRadius: '0.65rem',
+                    boxShadow: '0 3px 10px rgba(15, 41, 74, 0.16)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <span style={{ backgroundColor: 'rgba(255,255,255,0.12)', border: '1.5px solid #facc15', color: '#fef08a', padding: '0.24rem 0.85rem', borderRadius: '999px', fontSize: '0.96rem', fontWeight: '900', letterSpacing: '0.02em' }}>
+                      BILLING ENTRY — Quick Entry
+                    </span>
+                    <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#dbeafe', backgroundColor: 'rgba(255,255,255,0.12)', padding: '0.22rem 0.6rem', borderRadius: '0.4rem' }}>
+                      BR No: <strong style={{ color: '#ffffff' }}>{isManualBillNo ? formData.billRegisterNo : predictedNextId}</strong>
+                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: 'rgba(255,255,255,0.12)', padding: '0.18rem 0.5rem', borderRadius: '0.4rem' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#bfdbfe' }}>BR Date:</span>
+                      <input
+                        type="text"
+                        tabIndex={-1}
+                        name="receivedDate"
+                        value={formData.receivedDate || stickyBrDate || ''}
+                        onChange={(e) => handleStickyBrDateChange(e.target.value)}
+                        onBlur={(e) => {
+                          const formatted = formatDateToDMY(e.target.value);
+                          if (formatted) handleStickyBrDateChange(formatted);
+                        }}
+                        placeholder="DD-MM-YYYY"
+                        title="Sticky Bill Received Date (DD-MM-YYYY)"
+                        style={{ width: '92px', padding: '0.14rem 0.35rem', borderRadius: '0.28rem', border: '1px solid rgba(255,255,255,0.35)', fontWeight: '800', fontSize: '0.78rem', color: '#0f172a', backgroundColor: '#ffffff', textAlign: 'center' }}
+                      />
+                      <input
+                        type="date"
+                        tabIndex={-1}
+                        max={getTodayISODate()}
+                        value={dmyToISO(formData.receivedDate || stickyBrDate) || ''}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            const dmy = isoToDMY(e.target.value);
+                            handleStickyBrDateChange(dmy);
+                          }
+                        }}
+                        title="Pick BR Received Date"
+                        style={{ width: '28px', padding: '0.1rem', borderRadius: '0.28rem', border: 'none', backgroundColor: '#ffffff', cursor: 'pointer', fontSize: '0.76rem' }}
+                      />
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <button 
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <button
                       type="button"
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
-                      style={{ padding: '0.5rem 0.9rem', borderRadius: '0.5rem', border: '1.5px solid #6366f1', backgroundColor: '#eef2ff', color: '#4f46e5', fontWeight: '700', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '0.35rem', boxShadow: '0 1px 3px rgba(99, 102, 241, 0.15)', fontSize: '0.84rem' }}
-                      title="Open Company Details Master List"
+                      tabIndex={-1}
+                      onClick={handleToggleManualEditLock}
+                      style={{
+                        background: 'rgba(255,255,255,0.12)',
+                        border: '1px solid rgba(255,255,255,0.28)',
+                        borderRadius: '0.4rem',
+                        cursor: 'pointer',
+                        padding: '0.32rem 0.55rem',
+                        color: isManualEditAllowed ? '#86efac' : '#fecaca',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        fontSize: '0.74rem',
+                        fontWeight: '700'
+                      }}
+                      title={isManualEditAllowed ? "Click to lock Manual BR Edit" : "Click to unlock Manual BR Edit"}
                     >
-                      <Building2 size={15} /> Company Details
+                      {isManualEditAllowed ? <ShieldCheck size={13} /> : <Lock size={13} />}
+                      {isManualEditAllowed ? 'BR Unlocked' : 'BR Locked'}
                     </button>
                     <button 
                       type="button"
+                      tabIndex={-1}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
+                      style={{ padding: '0.36rem 0.72rem', borderRadius: '0.42rem', border: '1px solid rgba(255,255,255,0.35)', backgroundColor: 'rgba(255,255,255,0.14)', color: '#ffffff', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}
+                      title="Open Company Details Master List"
+                    >
+                      <Building2 size={14} /> Company Master
+                    </button>
+                    <button 
+                      type="button"
+                      tabIndex={-1}
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         setEntryMode(prev => {
-                const nextMode = prev === 'bulk' ? 'single' : 'bulk';
-                setIsSidebarCollapsed(nextMode === 'bulk');
-                return nextMode;
-              });
+                          const nextMode = prev === 'bulk' ? 'single' : 'bulk';
+                          setIsSidebarCollapsed(nextMode === 'bulk');
+                          return nextMode;
+                        });
                         setError('');
                         setSuccessMsg('');
                       }}
                       style={{
-                        padding: '0.5rem 0.95rem',
-                        borderRadius: '0.5rem',
-                        border: entryMode === 'bulk' ? '2px solid #dc2626' : '2px solid #2563eb',
-                        background: entryMode === 'bulk'
-                          ? 'linear-gradient(135deg, #1d4ed8 0%, #4f46e5 100%)'
-                          : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                        padding: '0.38rem 0.8rem',
+                        borderRadius: '0.42rem',
+                        border: '1.5px solid #93c5fd',
+                        backgroundColor: '#2563eb',
                         color: '#ffffff',
                         fontWeight: '800',
                         cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '0.4rem',
-                        boxShadow: entryMode === 'bulk'
-                          ? '0 0 0 3px rgba(220, 38, 38, 0.22), 0 4px 10px rgba(37, 99, 235, 0.3)'
-                          : '0 3px 8px rgba(37, 99, 235, 0.28)',
-                        fontSize: '0.84rem'
+                        gap: '0.35rem',
+                        fontSize: '0.78rem'
                       }}
                       title="Click Bulk Bill Upload to upload multiple invoices via Excel template"
                     >
-                      <UploadCloud size={16} />
-                      {entryMode === 'bulk' ? 'Single Bill Entry' : 'Bulk Bill Upload'}
+                      <UploadCloud size={15} />
+                      Bulk Bill Upload
                     </button>
                   </div>
                 </div>
                 )}
 
                 {error && (
-                  <div className={error.includes("DUPLICATE") || error.includes("INVALID") ? "error-message-strict" : "error-message"} style={{ marginBottom: '1rem' }}>
+                  <div className={error.includes("DUPLICATE") || error.includes("INVALID") ? "error-message-strict" : "error-message"} style={{ marginBottom: '0.7rem' }}>
                     {error}
-                  </div>
-                )}
-                {successMsg && (
-                  <div className="success-message" style={{ backgroundColor: '#e6fffa', color: '#00a389', padding: '1rem', borderRadius: '0.5rem', marginBottom: '1rem', border: '1px solid #b2f5ea', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <CheckCircle2 size={20} />
-                    {successMsg}
                   </div>
                 )}
 
                 {entryMode === 'single' ? (
-                <form className="bill-form-container" onSubmit={handleSubmit}>
-                  <div className="bill-form-grid-single-column">
-                    
-                    <div className="bill-form-group">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                        <label style={{ marginBottom: 0 }}>Bill Register No *</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <button 
-                            type="button" 
-                            onClick={handleToggleManualEditLock}
-                            style={{ 
-                              background: 'none', 
-                              border: 'none', 
-                              cursor: 'pointer', 
-                              padding: '0.2rem',
-                              color: isManualEditAllowed ? '#10b981' : '#ef4444',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.25rem',
-                              fontSize: '0.8rem',
-                              fontWeight: '600'
-                            }}
-                            title={isManualEditAllowed ? "Click to lock Manual Edit" : "Click to unlock Manual Edit"}
-                          >
-                            {isManualEditAllowed ? <ShieldCheck size={14} /> : <Lock size={14} />}
-                            {isManualEditAllowed ? "Unlocked" : "Locked"}
-                          </button>
-                          
-                          {isManualEditAllowed && (
-                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.85rem', color: '#64748b', fontWeight: 'normal', backgroundColor: 'transparent', padding: 0, boxShadow: 'none', margin: 0 }}>
-                              <input 
-                                type="checkbox" 
-                                tabIndex={-1}
-                                checked={isManualBillNo}
-                                onChange={(e) => setIsManualBillNo(e.target.checked)}
-                                style={{ width: 'auto', padding: 0, margin: 0 }}
-                              />
-                              Manual Edit
-                            </label>
+                <form
+                  className="bill-form-container"
+                  onSubmit={handleSubmit}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    border: '1.5px solid #cbd5e1',
+                    borderRadius: '0.75rem',
+                    padding: '0.95rem 1.15rem',
+                    boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}
+                >
+                  {isManualEditAllowed && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0.65rem', backgroundColor: '#f8fafc', borderRadius: '0.45rem', border: '1px solid #e2e8f0' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '700', color: '#334155', margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          tabIndex={-1}
+                          checked={isManualBillNo}
+                          onChange={(e) => setIsManualBillNo(e.target.checked)}
+                          style={{ width: 'auto', margin: 0 }}
+                        />
+                        Manual Bill Register No Edit
+                      </label>
+                      {isManualBillNo && (
+                        <input
+                          type="text"
+                          tabIndex={-1}
+                          name="billRegisterNo"
+                          value={formData.billRegisterNo}
+                          onChange={handleChange}
+                          required
+                          placeholder="e.g. 2026-351"
+                          style={{ maxWidth: '180px', padding: '0.3rem 0.55rem', fontSize: '0.88rem', fontWeight: '800', border: '1.5px solid #3b82f6', borderRadius: '0.35rem' }}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* ROW 1: Field 1 — Company Name (Full Width, Large Font) */}
+                  <div className="bill-form-group" ref={dropdownRef} style={{ position: 'relative', margin: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', margin: 0, fontWeight: '800', fontSize: '1.05rem', color: '#1e3a8a' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#1e40af', color: '#ffffff', fontSize: '0.84rem', fontWeight: '900' }}>1</span>
+                        Company Name / நிறுவனம் பெயர் <span style={{ color: '#dc2626', fontWeight: '900' }}>*</span>
+                      </label>
+                      {formData.companyName && (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                          {formData.companyCode && (
+                            <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#047857', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', padding: '0.14rem 0.5rem', borderRadius: '999px' }}>
+                              ✓ {formData.companyCode} • Master Linked
+                            </span>
                           )}
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => setHideCompanyDetailsCard(prev => !prev)}
+                            style={{ fontSize: '0.75rem', fontWeight: '700', color: '#1d4ed8', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '0.15rem 0.55rem', borderRadius: '999px', cursor: 'pointer' }}
+                          >
+                            {hideCompanyDetailsCard ? 'Show Company Details' : 'Hide Company Details'}
+                          </button>
                         </div>
-                      </div>
+                      )}
+                    </div>
+
+                    <div style={{ position: 'relative' }}>
                       <input 
-                        type="text" 
-                        tabIndex={-1}
-                        name="billRegisterNo" 
-                        value={isManualBillNo ? formData.billRegisterNo : predictedNextId} 
-                        onChange={handleChange} 
-                        required={isManualBillNo} 
-                        disabled={!isManualBillNo}
-                        placeholder="e.g. BR-2026-001"
-                        style={!isManualBillNo ? { backgroundColor: '#f1f5f9', color: '#64748b', fontStyle: 'italic', cursor: 'not-allowed' } : {}}
+                        ref={companyInputRef}
+                        tabIndex={1}
+                        type="text"
+                        name="companyName"
+                        value={searchTerm}
+                        onChange={handleCompanySearchChange}
+                        onPaste={handleCompanyPaste}
+                        onFocus={() => {
+                          setShowCompanyDropdown(true);
+                          setHideCompanyDetailsCard(false);
+                        }}
+                        onBlur={handleCompanyBlur}
+                        onKeyDown={handleCompanyKeyDown}
+                        autoComplete="off"
+                        placeholder="▼ Select Company Name (Type to search Master List)..."
+                        required
+                        style={{
+                          width: '100%',
+                          padding: '0.68rem 1rem',
+                          fontSize: '1.18rem',
+                          fontWeight: '900',
+                          color: '#0f172a',
+                          borderRadius: '0.5rem',
+                          borderWidth: '2px',
+                          borderStyle: 'solid',
+                          borderColor: companyValidationError ? '#ef4444' : (formData.companyName ? '#16a34a' : '#94a3b8'),
+                          backgroundColor: formData.companyName ? '#f0fdf4' : '#ffffff'
+                        }}
                       />
                     </div>
 
-                    <div className="bill-form-group">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                        <label style={{ marginBottom: 0, fontWeight: '700' }}>
-                          Bill Received Date (BR Date) <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
-                        </label>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.76rem', fontWeight: '600', color: '#0369a1', backgroundColor: '#e0f2fe', padding: '0.15rem 0.45rem', borderRadius: '0.25rem' }}>
-                          📅 Sticky Date (Mouse Pick / Edit)
-                        </span>
+                    {companyValidationError && (
+                      <div style={{ color: '#dc2626', fontSize: '0.82rem', marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#fef2f2', padding: '0.4rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #fecaca' }}>
+                        <AlertCircle size={14} />
+                        <span>{companyValidationError}</span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <input 
-                          type="text" 
-                          tabIndex={-1}
-                          name="receivedDate" 
-                          value={formData.receivedDate || stickyBrDate || ''} 
-                          onChange={(e) => handleStickyBrDateChange(e.target.value)}
-                          onBlur={(e) => {
-                            const formatted = formatDateToDMY(e.target.value);
-                            if (formatted) handleStickyBrDateChange(formatted);
-                          }}
-                          placeholder="DD-MM-YYYY"
-                          title="Enter BR Received Date in DD-MM-YYYY format"
-                          style={{
-                            flex: 1,
-                            padding: '0.55rem 0.75rem',
-                            borderRadius: '0.375rem',
-                            border: '1px solid #cbd5e1',
-                            fontWeight: '700',
-                            color: '#1e293b',
-                            backgroundColor: '#ffffff'
-                          }}
-                        />
-                        <input 
-                          type="date"
-                          tabIndex={-1}
-                          max={getTodayISODate()}
-                          value={dmyToISO(formData.receivedDate || stickyBrDate) || ''}
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              const dmy = isoToDMY(e.target.value);
-                              handleStickyBrDateChange(dmy);
-                            }
-                          }}
-                          title="Click to select BR Date via Date Picker (Past Date or Today's Date only — Future Dates NOT allowed)"
-                          style={{
-                            padding: '0.5rem 0.6rem',
-                            borderRadius: '0.375rem',
-                            border: '1px solid #cbd5e1',
-                            backgroundColor: '#f8fafc',
-                            cursor: 'pointer',
-                            fontSize: '0.85rem'
-                          }}
-                        />
-                      </div>
-                    </div>
+                    )}
 
-                    {/* Field 1: Company Name */}
-                    <div className="bill-form-group" ref={dropdownRef} style={{ position: 'relative' }}>
-                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>1.</span>Company Name <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
-                      </label>
-
-                      <div style={{ position: 'relative' }}>
-                        <input 
-                          ref={companyInputRef}
-                          tabIndex={1}
-                          type="text"
-                          name="companyName"
-                          value={searchTerm}
-                          onChange={handleCompanySearchChange}
-                          onPaste={handleCompanyPaste}
-                          onFocus={() => setShowCompanyDropdown(true)}
-                          onBlur={handleCompanyBlur}
-                          onKeyDown={handleCompanyKeyDown}
-                          autoComplete="off"
-                          placeholder="▼ Select Company (Type to search Master List)..."
-                          required
-                          style={{
-                            width: '100%',
-                            borderColor: companyValidationError ? '#ef4444' : (formData.companyName ? '#10b981' : '#cbd5e1'),
-                            backgroundColor: formData.companyName ? '#f0fdf4' : 'white',
-                            paddingRight: '1rem'
-                          }}
-                        />
-                      </div>
-
-                      {companyValidationError && (
-                        <div style={{ color: '#dc2626', fontSize: '0.8rem', marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#fef2f2', padding: '0.4rem 0.6rem', borderRadius: '0.25rem', border: '1px solid #fecaca' }}>
-                          <AlertCircle size={14} />
-                          <span>{companyValidationError}</span>
-                        </div>
-                      )}
-
-                      {showCompanyDropdown && (
-                        <div className="company-dropdown">
-                            {filteredCompanies.length > 0 ? (
-                              filteredCompanies.map((company, index) => (
-                                <div 
-                                  key={company.id || index} 
-                                  className="company-dropdown-item"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    handleCompanySelect(company);
-                                  }}
-                                  style={{ display: 'flex', flexDirection: 'column', padding: '0.6rem 0.8rem', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                                    <span style={{ backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '0.25rem', padding: '0.05rem 0.38rem', fontSize: '0.74rem', fontWeight: '800', fontFamily: 'monospace' }}>
-                                      {getMasterCompanyCode(company)}
-                                    </span>
-                                    <span style={{ fontWeight: '700', color: '#1e293b' }}>{company.name}</span>
-                                  </div>
-                                  {company.address && <div style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{company.address}</div>}
-                                  {(company.gstNumber || company.phoneNumber) && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>GST: {company.gstNumber || '-'} | Ph: {company.phoneNumber || '-'}</div>}
-                                </div>
-                              ))
-                          ) : (
-                            <div style={{ padding: '0.75rem', color: '#64748b', fontSize: '0.85rem' }}>
-                              <div style={{ color: '#dc2626', fontWeight: '600', marginBottom: '0.4rem' }}>No matching company found in Master List.</div>
-                              <button
-                                type="button"
-                                tabIndex={-1}
-                                onClick={() => setActiveTab('COMPANY_MASTER')}
-                                style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.4rem 0.75rem', borderRadius: '0.35rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', width: '100%' }}
-                              >
-                                🏢 Open Company Details Master
-                              </button>
+                    {showCompanyDropdown && (
+                      <div className="company-dropdown">
+                        {filteredCompanies.length > 0 ? (
+                          filteredCompanies.map((company, index) => (
+                            <div 
+                              key={company.id || index} 
+                              className="company-dropdown-item"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleCompanySelect(company);
+                              }}
+                              style={{ display: 'flex', flexDirection: 'column', padding: '0.65rem 0.9rem', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <span style={{ backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '0.25rem', padding: '0.08rem 0.42rem', fontSize: '0.78rem', fontWeight: '800', fontFamily: 'monospace' }}>
+                                  {getMasterCompanyCode(company)}
+                                </span>
+                                <span style={{ fontWeight: '800', fontSize: '0.96rem', color: '#1e293b' }}>{company.name}</span>
+                              </div>
+                              {company.address && <div style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{company.address}</div>}
+                              {(company.gstNumber || company.phoneNumber) && <div style={{ fontSize: '0.73rem', color: '#64748b' }}>GST: {company.gstNumber || '—'} | Ph: {company.phoneNumber || '—'}</div>}
                             </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Auto-Fetched Mandatory Company Details (from Centralised Company Master) */}
-                    <div style={{
-                      backgroundColor: formData.companyName ? '#f8fafc' : '#f1f5f9',
-                      border: formData.companyName ? '1.5px solid #c7d2fe' : '1px dashed #cbd5e1',
-                      borderRadius: '0.5rem',
-                      padding: '0.65rem 0.75rem',
-                      marginBottom: '0.85rem',
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      gap: '0.5rem'
-                    }}>
-                      <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.1rem' }}>
-                        <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#3730a3', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                          Company Details (Auto-Fetched)
-                        </span>
-                        {formData.companyCode && (
-                          <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#047857', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', padding: '0.1rem 0.4rem', borderRadius: '0.25rem' }}>
-                            ✓ Master Linked
-                          </span>
+                          ))
+                        ) : (
+                          <div style={{ padding: '0.75rem', color: '#64748b', fontSize: '0.85rem' }}>
+                            <div style={{ color: '#dc2626', fontWeight: '600', marginBottom: '0.4rem' }}>No matching company found in Master List.</div>
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              onClick={() => setActiveTab('COMPANY_MASTER')}
+                              style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0.4rem 0.75rem', borderRadius: '0.35rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', width: '100%' }}
+                            >
+                              🏢 Open Company Details Master
+                            </button>
+                          </div>
                         )}
                       </div>
+                    )}
+                  </div>
 
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          Company Code <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          type="text"
-                          list="single-entry-company-codes"
-                          value={formData.companyCode || ''}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            const cleanCode = raw.split(' - ')[0].trim().toUpperCase();
-                            setFormData(prev => ({ ...prev, companyCode: cleanCode }));
-                            const key = normalizeCompanyCodeKey(cleanCode);
-                            if (key) {
-                              const found = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
-                                c => c && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === key
-                              );
-                              if (found) {
-                                handleCompanySelect(found);
-                              }
-                            }
-                          }}
-                          placeholder="Select / Search Code (e.g. C0950)"
-                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontWeight: '800', fontFamily: 'monospace', color: '#3730a3', backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '0.3rem' }}
-                        />
-                        <datalist id="single-entry-company-codes">
-                          {(Array.isArray(dbCompanyList) ? dbCompanyList : []).map((c, idx) => {
-                            const codeStr = getMasterCompanyCode(c);
-                            return <option key={c.id || idx} value={codeStr}>{`${codeStr} - ${c.name || ''}`}</option>;
-                          })}
-                        </datalist>
+                  {/* ROW 2: Auto-Fetched Company Details (from Master) — Temporarily hides when cursor enters Invoice Date */}
+                  {formData.companyName && !hideCompanyDetailsCard && (
+                    <div
+                      style={{
+                        backgroundColor: '#f0fdf4',
+                        border: '1.5px solid #86efac',
+                        borderRadius: '0.6rem',
+                        padding: '0.7rem 1rem',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                        gap: '0.45rem 1.5rem'
+                      }}
+                    >
+                      <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #bbf7d0', paddingBottom: '0.3rem', marginBottom: '0.15rem' }}>
+                        <span style={{ fontSize: '0.86rem', fontWeight: '900', color: '#1e3a8a', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <Building2 size={16} color="#1e40af" /> Company Details (from Master)
+                        </span>
+                        <span style={{ fontSize: '0.74rem', fontWeight: '700', color: '#15803d' }}>
+                          Auto-hides when typing Invoice Date
+                        </span>
                       </div>
 
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          GST Number <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
-                        </label>
-                        <input
-                          type="text"
-                          tabIndex={-1}
-                          readOnly
-                          value={formData.companyGst || ''}
-                          placeholder="Auto-fetched (Optional)"
-                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontWeight: '700', fontFamily: 'monospace', color: '#0f766e', backgroundColor: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: '0.3rem' }}
-                        />
+                      <div style={{ display: 'grid', gridTemplateColumns: '125px 1fr', rowGap: '0.28rem', fontSize: '0.88rem', alignItems: 'center' }}>
+                        <strong style={{ color: '#334155' }}>Company Code :</strong>
+                        <span style={{ fontWeight: '900', color: '#1e3a8a', fontFamily: 'monospace' }}>{formData.companyCode || '—'}</span>
+                        <strong style={{ color: '#334155' }}>GST Number :</strong>
+                        <span style={{ fontWeight: '800', color: '#0f766e', fontFamily: 'monospace' }}>{formData.companyGst || '—'}</span>
+                        <strong style={{ color: '#334155' }}>Bank A/c No. :</strong>
+                        <span style={{ fontWeight: '800', color: '#0f172a', fontFamily: 'monospace' }}>{formData.companyBank || '—'}</span>
                       </div>
 
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          Bank Account Number <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
-                        </label>
-                        <input
-                          type="text"
-                          tabIndex={-1}
-                          readOnly
-                          value={formData.companyBank || ''}
-                          placeholder="Auto-fetched (Optional)"
-                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontFamily: 'monospace', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          IFSC Code <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
-                        </label>
-                        <input
-                          type="text"
-                          tabIndex={-1}
-                          readOnly
-                          value={formData.companyIfsc || ''}
-                          placeholder="Auto-fetched (Optional)"
-                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontFamily: 'monospace', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
-                        />
-                      </div>
-
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          Bank Name <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
-                        </label>
-                        <input
-                          type="text"
-                          tabIndex={-1}
-                          readOnly
-                          value={formData.companyBankName || ''}
-                          placeholder="Auto-fetched from Company Master (Optional)"
-                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
-                        />
-                      </div>
-
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          Full Company Address <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
-                        </label>
-                        <input
-                          type="text"
-                          tabIndex={-1}
-                          readOnly
-                          value={formData.address || ''}
-                          placeholder="Auto-fetched from Company Master (Optional)"
-                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', color: '#334155', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
-                        />
+                      <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', rowGap: '0.28rem', fontSize: '0.88rem', alignItems: 'center' }}>
+                        <strong style={{ color: '#334155' }}>IFSC Code :</strong>
+                        <span style={{ fontWeight: '800', color: '#0f172a', fontFamily: 'monospace' }}>{formData.companyIfsc || '—'}</span>
+                        <strong style={{ color: '#334155' }}>Bank Name :</strong>
+                        <span style={{ fontWeight: '800', color: '#0f172a' }}>{formData.companyBankName || '—'}</span>
+                        <strong style={{ color: '#334155' }}>Address :</strong>
+                        <span style={{ fontWeight: '700', color: '#334155' }}>{formData.address || '—'}</span>
                       </div>
                     </div>
+                  )}
 
+                  {/* ROW 3: Large 3-Column Quick Entry Grid — 2. Invoice Date | 3. Invoice No. (0-9 Only) | 4. Invoice Amount */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                      gap: '0.9rem',
+                      alignItems: 'start'
+                    }}
+                  >
                     {/* Field 2: Invoice Date (Live Auto-Format DD-MM-YYYY) */}
-                    <div className="bill-form-group">
-                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>2.</span>Invoice Date <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 'normal' }}>(Type 8 digits e.g. 22032026 → 22-03-2026)</span>
+                    <div className="bill-form-group" style={{ margin: 0 }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', margin: '0 0 0.4rem 0', fontWeight: '800', fontSize: '1.02rem', color: '#1e3a8a' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#1e40af', color: '#ffffff', fontSize: '0.84rem', fontWeight: '900' }}>2</span>
+                        Invoice Date <span style={{ color: '#dc2626', fontWeight: '900' }}>*</span>
                       </label>
                       <input 
                         ref={invoiceDateInputRef}
@@ -4703,11 +4672,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         maxLength={10}
                         name="invoiceDate" 
                         value={formData.invoiceDate} 
+                        onFocus={() => setHideCompanyDetailsCard(true)}
                         onChange={handleInvoiceDateChange}
                         onBlur={handleDateBlur}
                         onKeyDown={handleInvoiceDateKeyDown}
-                        placeholder="DD-MM-YYYY"
-                        style={invoiceDateError ? { border: '1.5px solid #ef4444', backgroundColor: '#fef2f2' } : undefined}
+                        placeholder="DD-MM-YYYY (e.g. 22032026)"
+                        style={{
+                          width: '100%',
+                          padding: '0.72rem 0.9rem',
+                          fontSize: '1.32rem',
+                          fontWeight: '900',
+                          textAlign: 'center',
+                          letterSpacing: '0.04em',
+                          color: '#0f294a',
+                          borderRadius: '0.55rem',
+                          border: invoiceDateError ? '2px solid #ef4444' : '2px solid #93c5fd',
+                          backgroundColor: invoiceDateError ? '#fef2f2' : '#eff6ff'
+                        }}
                         required
                       />
                       {invoiceDateError && (
@@ -4717,100 +4698,40 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       )}
                     </div>
 
-                    {/* Between 2 and 3: Edit Invoice Sub No. - Mouse click only (tabIndex=-1) */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', margin: '-0.25rem 0 0.5rem 0' }}>
-                      <label 
-                        style={{ 
-                          display: 'inline-flex', 
-                          alignItems: 'center', 
-                          gap: '0.4rem', 
-                          cursor: 'pointer', 
-                          fontSize: '0.82rem', 
-                          fontWeight: '600', 
-                          color: showInvoiceSubNo ? '#1d4ed8' : '#64748b',
-                          padding: '0.2rem 0.5rem',
-                          borderRadius: '0.375rem',
-                          backgroundColor: showInvoiceSubNo ? '#eff6ff' : '#f8fafc',
-                          border: showInvoiceSubNo ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
-                          userSelect: 'none'
-                        }}
-                      >
-                        <input 
-                          type="checkbox"
-                          tabIndex={-1}
-                          checked={showInvoiceSubNo}
-                          onChange={(e) => setShowInvoiceSubNo(e.target.checked)}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Tab') e.preventDefault(); }}
-                          style={{ cursor: 'pointer', width: 'auto', margin: 0 }}
-                        />
-                        <span>Edit Invoice Sub No.</span>
-                      </label>
-                    </div>
-
-                    {showInvoiceSubNo && (
-                      <div className="bill-form-group" style={{ backgroundColor: '#f0f9ff', padding: '0.6rem 0.8rem', borderRadius: '0.5rem', border: '1px solid #bae6fd', marginBottom: '0.75rem' }}>
-                        <label style={{ display: 'block', margin: '0 0 0.35rem 0', fontWeight: '700', fontSize: '0.85rem', color: '#0369a1' }}>
-                          Invoice Sub No. <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 'normal' }}>(Numbers, Letters, /, - allowed)</span>
-                        </label>
-                        <input 
-                          type="text"
-                          tabIndex={-1}
-                          name="invoiceSubNo"
-                          value={formData.invoiceSubNo || ''}
-                          onChange={(e) => {
-                            const val = e.target.value.replace(/[^a-zA-Z0-9\/-]/g, '');
-                            setFormData(prev => ({ ...prev, invoiceSubNo: val }));
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              invoiceNoInputRef.current?.focus();
-                            }
-                          }}
-                          placeholder="e.g. ABCD or 123456/-ABCD/-ABCD/123456"
-                          style={{
-                            width: '100%',
-                            padding: '0.55rem 0.75rem',
-                            borderRadius: '0.375rem',
-                            border: '1.5px solid #7dd3fc',
-                            backgroundColor: '#ffffff',
-                            fontWeight: '700',
-                            color: '#0c4a6e'
-                          }}
-                        />
-                      </div>
-                    )}
-
-                    {/* Field 3: Invoice No (Format: YYYY-NUMBER) */}
-                    <div className="bill-form-group">
-                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>3.</span>Invoice No <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Format: YYYY-NUMBER)</span>
+                    {/* Field 3: Invoice No. (Year Automatic + Strictly 0-9 Numeric Only — Edit Invoice Sub No Removed) */}
+                    <div className="bill-form-group" style={{ margin: 0 }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', margin: '0 0 0.4rem 0', fontWeight: '800', fontSize: '1.02rem', color: '#1e3a8a' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#1e40af', color: '#ffffff', fontSize: '0.84rem', fontWeight: '900' }}>3</span>
+                        Invoice No. <span style={{ color: '#dc2626', fontWeight: '900' }}>*</span>
+                        <span style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: '600' }}>(0–9 only)</span>
                       </label>
                       <div style={{ 
                         display: 'flex', 
                         alignItems: 'stretch',
-                        borderRadius: '0.5rem',
-                        boxShadow: duplicateInvoiceDetails ? '0 0 0 3px rgba(239,68,68,0.2)' : 'none',
-                        border: duplicateInvoiceDetails ? '1.5px solid #ef4444' : '1.5px solid #cbd5e1',
-                        overflow: 'hidden'
+                        borderRadius: '0.55rem',
+                        boxShadow: duplicateInvoiceDetails ? '0 0 0 3px rgba(239,68,68,0.22)' : 'none',
+                        border: duplicateInvoiceDetails ? '2px solid #ef4444' : '2px solid #94a3b8',
+                        overflow: 'hidden',
+                        backgroundColor: '#ffffff'
                       }}>
                         <div 
-                          title="Auto-generated year prefix (Read-only)"
+                          title="Auto-generated Year from Invoice Date (Read-only)"
                           style={{ 
-                            padding: '0.65rem 0.85rem', 
-                            backgroundColor: '#f8fafc', 
-                            borderRight: '1.5px solid #cbd5e1', 
+                            padding: '0.72rem 0.9rem', 
+                            backgroundColor: '#f1f5f9', 
+                            borderRight: '2px solid #cbd5e1', 
                             display: 'flex',
                             alignItems: 'center',
                             gap: '0.25rem',
                             userSelect: 'none',
-                            cursor: 'not-allowed'
+                            cursor: 'not-allowed',
+                            flexShrink: 0
                           }}
                         >
-                          <span style={{ color: '#dc2626', fontWeight: '800', fontSize: '1.05rem', letterSpacing: '0.5px' }}>
+                          <span style={{ color: '#0f172a', fontWeight: '900', fontSize: '1.3rem', letterSpacing: '0.03em' }}>
                             {getInvoiceYear()}
                           </span>
-                          <span style={{ color: '#16a34a', fontWeight: '900', fontSize: '1.25rem', lineHeight: '1' }}>
+                          <span style={{ color: '#16a34a', fontWeight: '900', fontSize: '1.35rem', lineHeight: '1' }}>
                             -
                           </span>
                         </div>
@@ -4819,18 +4740,29 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           tabIndex={3}
                           type="text" 
                           inputMode="numeric"
+                          pattern="[0-9]*"
                           name="invoiceNo" 
-                          value={formData.invoiceNo ? formData.invoiceNo.replace(/^\d{4}[|-]/, '') : ''} 
+                          value={formData.invoiceNo ? formData.invoiceNo.replace(/^\d{4}[|-]/, '').replace(/[^0-9]/g, '') : ''} 
+                          onFocus={() => setHideCompanyDetailsCard(true)}
                           onChange={e => { 
                             const year = getInvoiceYear();
-                            const rawValue = e.target.value.replace(/\D/g, '');
+                            const rawValue = e.target.value.replace(/[^0-9]/g, '');
                             const newValue = rawValue ? `${year}-${rawValue}` : '';
                             setFormData(prev => ({ ...prev, invoiceNo: newValue }));
                             setInvoiceDuplicateWarning(''); 
                             setDuplicateInvoiceDetails(null);
                           }}
+                          onPaste={e => {
+                            e.preventDefault();
+                            const pasted = (e.clipboardData?.getData('text') || '').replace(/[^0-9]/g, '');
+                            const year = getInvoiceYear();
+                            const newValue = pasted ? `${year}-${pasted}` : '';
+                            setFormData(prev => ({ ...prev, invoiceNo: newValue }));
+                            setInvoiceDuplicateWarning('');
+                            setDuplicateInvoiceDetails(null);
+                          }}
                           onKeyDown={handleInvoiceNoKeyDown}
-                          onBlur={e => {
+                          onBlur={() => {
                             if (formData.invoiceNo) {
                               checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
                             }
@@ -4839,77 +4771,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           placeholder="123456789"
                           style={{ 
                             flex: 1,
+                            minWidth: 0,
                             border: 'none',
                             outline: 'none',
-                            padding: '0.65rem 0.85rem',
+                            padding: '0.72rem 0.9rem',
                             color: '#1e3a8a',
-                            fontWeight: '700',
-                            fontSize: '1.05rem',
-                            letterSpacing: '0.5px',
+                            fontWeight: '900',
+                            fontSize: '1.32rem',
+                            letterSpacing: '0.04em',
                             backgroundColor: '#ffffff'
                           }}
                         />
                       </div>
-                      {duplicateInvoiceDetails && (
-                         <div style={{
-                           marginTop: '0.75rem',
-                           padding: '1rem',
-                           backgroundColor: '#fee2e2',
-                           border: '1.5px solid #ef4444',
-                           borderRadius: '0.5rem',
-                           boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
-                           color: '#991b1b',
-                           fontFamily: 'system-ui, -apple-system, sans-serif'
-                         }}>
-                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '800', fontSize: '0.95rem', marginBottom: '0.25rem', color: '#dc2626' }}>
-                             ⚠️ Duplicate Invoice Number Found!
-                           </div>
-                           <div style={{ fontSize: '0.82rem', fontWeight: '500', marginBottom: '0.75rem', color: '#7f1d1d' }}>
-                             This Invoice Number has already been registered.
-                           </div>
-                           { (duplicateInvoiceDetails.companyName || duplicateInvoiceDetails.invoiceNo || duplicateInvoiceDetails.invoiceDate || duplicateInvoiceDetails.billRegisterNo) ? (
-                            <div style={{ 
-                              display: 'grid', 
-                              gridTemplateColumns: 'auto 1fr', 
-                              gap: '0.4rem 0.75rem', 
-                              backgroundColor: '#fee2e2', 
-                              padding: '0.75rem', 
-                              borderRadius: '0.375rem', 
-                              fontSize: '0.85rem', 
-                              color: '#991b1b',
-                              fontFamily: 'monospace',
-                              border: '1px dashed #fca5a5',
-                              marginBottom: '0.75rem'
-                            }}>
-                              {duplicateInvoiceDetails.companyName && (
-                                <><strong>Company Name:</strong> <span>{duplicateInvoiceDetails.companyName}</span></>
-                              )}
-                              {duplicateInvoiceDetails.invoiceNo && (
-                                <><strong>Invoice Number:</strong> <span>{duplicateInvoiceDetails.invoiceNo}</span></>
-                              )}
-                              {duplicateInvoiceDetails.invoiceDate && (
-                                <><strong>Invoice Date:</strong> <span>{formatDateToDMY(duplicateInvoiceDetails.invoiceDate)}</span></>
-                              )}
-                              {duplicateInvoiceDetails.amount !== undefined && duplicateInvoiceDetails.amount !== null && duplicateInvoiceDetails.amount !== 0 && (
-                                <><strong>Amount:</strong> <span>{formatAmountInRupees(duplicateInvoiceDetails.amount)}</span></>
-                              )}
-                              {duplicateInvoiceDetails.billRegisterNo && (
-                                <><strong>Bill Register No.:</strong> <span>{duplicateInvoiceDetails.billRegisterNo}</span></>
-                              )}
-                            </div>
-                            ) : null}
-                           
-                           <div style={{ fontSize: '0.82rem', fontWeight: '700', color: '#b91c1c' }}>
-                             Please verify the Invoice Number before proceeding.
-                           </div>
-                         </div>
-                       )}
                     </div>
 
-                    {/* Field 4: Invoice Amount */}
-                    <div className="bill-form-group">
-                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                        <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '1.05rem', marginRight: '0.2rem' }}>4.</span>Invoice Amount (₹) <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Whole Rupees only - No Paisa)</span>
+                    {/* Field 4: Invoice Amount (Whole Rupees Only) */}
+                    <div className="bill-form-group" style={{ margin: 0 }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', margin: '0 0 0.4rem 0', fontWeight: '800', fontSize: '1.02rem', color: '#1e3a8a' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#1e40af', color: '#ffffff', fontSize: '0.84rem', fontWeight: '900' }}>4</span>
+                        Invoice Amount (₹) <span style={{ color: '#dc2626', fontWeight: '900' }}>*</span>
                       </label>
                       <input 
                         ref={amountInputRef}
@@ -4918,16 +4798,63 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         inputMode="numeric"
                         name="amount" 
                         value={formData.amount} 
+                        onFocus={() => setHideCompanyDetailsCard(true)}
                         onChange={handleChange} 
                         onKeyDown={handleAmountKeyDown}
                         required
-                        placeholder="e.g. 2510 (No decimals/paisa allowed)"
+                        placeholder="Whole Rupees (No Paisa)"
+                        style={{
+                          width: '100%',
+                          padding: '0.72rem 0.9rem',
+                          fontSize: '1.32rem',
+                          fontWeight: '900',
+                          textAlign: 'center',
+                          letterSpacing: '0.03em',
+                          color: '#0f294a',
+                          borderRadius: '0.55rem',
+                          border: '2px solid #94a3b8',
+                          backgroundColor: '#ffffff'
+                        }}
                       />
                     </div>
+                  </div>
 
-                    {/* Edit Option: Toggle Additional Details (Supply Order, Heads & PDF Uploads) */}
-                    <div style={{ margin: '0.5rem 0 1rem 0', padding: '0.6rem 0.8rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem', color: showAdditionalDetails ? '#1e40af' : '#475569', margin: 0 }}>
+                  {/* Duplicate Invoice Warning Banner (Full Width if triggered) */}
+                  {duplicateInvoiceDetails && (
+                    <div style={{
+                      padding: '0.85rem 1rem',
+                      backgroundColor: '#fee2e2',
+                      border: '1.5px solid #ef4444',
+                      borderRadius: '0.55rem',
+                      color: '#991b1b'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '900', fontSize: '0.96rem', marginBottom: '0.3rem', color: '#dc2626' }}>
+                        ⚠️ Duplicate Invoice Number Found! — Already registered ({duplicateInvoiceDetails.billRegisterNo || 'Existing'})
+                      </div>
+                      <div style={{ fontSize: '0.84rem', fontWeight: '700', color: '#7f1d1d' }}>
+                        Company: {duplicateInvoiceDetails.companyName || formData.companyName} • Invoice No: {duplicateInvoiceDetails.invoiceNo}
+                        {duplicateInvoiceDetails.invoiceDate ? ` • Date: ${formatDateToDMY(duplicateInvoiceDetails.invoiceDate)}` : ''}
+                        {duplicateInvoiceDetails.amount ? ` • Amount: ${formatAmountInRupees(duplicateInvoiceDetails.amount)}` : ''}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ROW 4: Keyboard Flow Strip + Quick Save (Enter) & New Entry Buttons */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem',
+                      paddingTop: '0.2rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <div style={{ backgroundColor: '#ecfdf5', border: '1.5px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.55rem 0.9rem', fontSize: '0.88rem', fontWeight: '800', color: '#166534' }}>
+                        Keyboard Flow : <span style={{ color: '#0f172a' }}>Date → <u>Enter</u> | Invoice No. → <u>Enter</u> | Amount → <u>Enter</u> (Save) → <u>Enter</u></span>
+                      </div>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.82rem', color: showAdditionalDetails ? '#1e40af' : '#64748b', margin: 0 }}>
                         <input 
                           type="checkbox"
                           tabIndex={-1}
@@ -4935,143 +4862,127 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           onChange={(e) => setShowAdditionalDetails(e.target.checked)}
                           style={{ cursor: 'pointer', width: 'auto', margin: 0 }}
                         />
-                        <span>Edit Additional Details (Supply Order, Heads & PDF Uploads)</span>
+                        <span>Additional Details</span>
                       </label>
                     </div>
 
-                    {showAdditionalDetails && (
-                      <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', border: '1px dashed #cbd5e1', marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                        <div className="bill-form-group" style={{ margin: 0 }}>
-                          <label>Supply Order No</label>
-                          <input 
-                            tabIndex={-1}
-                            type="text" 
-                            name="supplyOrderNo" 
-                            value={formData.supplyOrderNo} 
-                            onChange={handleChange} 
-                            placeholder="e.g. SO-994"
-                          />
-                        </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                      <button 
+                        ref={saveButtonRef}
+                        tabIndex={5}
+                        type="submit" 
+                        disabled={isSubmitting}
+                        onKeyDown={handleSaveKeyDown}
+                        style={{
+                          padding: '0.72rem 1.85rem',
+                          borderRadius: '0.55rem',
+                          border: 'none',
+                          background: 'linear-gradient(135deg, #15803d 0%, #166534 100%)',
+                          color: '#ffffff',
+                          fontSize: '1.08rem',
+                          fontWeight: '900',
+                          cursor: isSubmitting ? 'not-allowed' : 'pointer',
+                          opacity: isSubmitting ? 0.65 : 1,
+                          pointerEvents: isSubmitting ? 'none' : 'auto',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.45rem',
+                          boxShadow: '0 4px 12px rgba(21, 128, 61, 0.35)'
+                        }}
+                      >
+                        {isSubmitting ? '⏳ Saving...' : '💾 Save (Enter)'}
+                      </button>
+                      <button
+                        type="button"
+                        tabIndex={6}
+                        onClick={handleReset}
+                        style={{
+                          padding: '0.72rem 1.35rem',
+                          borderRadius: '0.55rem',
+                          border: '2px solid #94a3b8',
+                          backgroundColor: '#ffffff',
+                          color: '#1e3a8a',
+                          fontSize: '1.02rem',
+                          fontWeight: '800',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ↻ New Entry
+                      </button>
+                    </div>
+                  </div>
 
-                        <div className="bill-form-group" style={{ margin: 0 }}>
-                          <label>Supply Order Date</label>
-                          <input 
-                            tabIndex={-1}
-                            type="text" 
-                            name="supplyOrderDate" 
-                            value={formData.supplyOrderDate} 
-                            onChange={handleChange} 
-                            onBlur={handleDateBlur}
-                            placeholder="DD-MM-YYYY"
-                          />
-                        </div>
-
-                        <div className="bill-form-group" style={{ margin: 0 }}>
-                          <label>Sub Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional - Defaults to General)</span></label>
-                          <select
-                            tabIndex={-1}
-                            value={selectedSubHead}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSelectedSubHead(val);
-                              const defDetail = val === 'General' ? 'General' : '';
-                              setSelectedDetailHead(defDetail);
-                              setFormData(prev => ({ ...prev, supplyTo: val ? (defDetail ? `${val} | ${defDetail}` : val) : '' }));
-                            }}
-                          >
-                            <option value="">Select Sub Head...</option>
-                            {SUB_HEADS.map(sh => (
-                              <option key={sh} value={sh}>{sh}</option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="bill-form-group" style={{ margin: 0 }}>
-                          <label>Detail Head <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional - Defaults to General)</span></label>
-                          <select
-                            tabIndex={-1}
-                            value={selectedDetailHead}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSelectedDetailHead(val);
-                              setFormData(prev => ({ ...prev, supplyTo: selectedSubHead ? (val ? `${selectedSubHead} | ${val}` : selectedSubHead) : val }));
-                            }}
-                            disabled={!selectedSubHead}
-                          >
-                            <option value="">Select Detail Head...</option>
-                            {selectedSubHead && DETAIL_HEADS_MAP[selectedSubHead]?.map(dh => (
-                              <option key={dh} value={dh}>{dh}</option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="bill-form-group" style={{ margin: 0 }}>
-                          <label>Invoice (PDF) (Optional)</label>
-                          <div className="bill-file-upload-mini" onClick={triggerInvoiceInput}>
-                            <div className="upload-box">
-                              <UploadCloud size={20} color="#6366f1" />
-                              <span>{invoiceFile ? invoiceFile.name : 'Click to upload PDF file'}</span>
-                            </div>
-                            {invoiceFile && (
-                              <button type="button" tabIndex={-1} className="remove-file-btn" onClick={removeInvoice}>
-                                <X size={14} /> Remove
-                              </button>
-                            )}
-                            <input 
-                              type="file" 
-                              ref={invoiceInputRef}
-                              onChange={handleInvoiceChange}
-                              accept=".pdf,application/pdf"
-                              style={{ display: 'none' }}
-                            />
+                  {showAdditionalDetails && (
+                    <div style={{ backgroundColor: '#f8fafc', padding: '0.85rem 1rem', borderRadius: '0.55rem', border: '1px dashed #cbd5e1', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+                      <div className="bill-form-group" style={{ margin: 0 }}>
+                        <label>Supply Order No</label>
+                        <input tabIndex={-1} type="text" name="supplyOrderNo" value={formData.supplyOrderNo} onChange={handleChange} placeholder="e.g. SO-994" />
+                      </div>
+                      <div className="bill-form-group" style={{ margin: 0 }}>
+                        <label>Supply Order Date</label>
+                        <input tabIndex={-1} type="text" name="supplyOrderDate" value={formData.supplyOrderDate} onChange={handleChange} onBlur={handleDateBlur} placeholder="DD-MM-YYYY" />
+                      </div>
+                      <div className="bill-form-group" style={{ margin: 0 }}>
+                        <label>Sub Head</label>
+                        <select
+                          tabIndex={-1}
+                          value={selectedSubHead}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSelectedSubHead(val);
+                            const defDetail = val === 'General' ? 'General' : '';
+                            setSelectedDetailHead(defDetail);
+                            setFormData(prev => ({ ...prev, supplyTo: val ? (defDetail ? `${val} | ${defDetail}` : val) : '' }));
+                          }}
+                        >
+                          <option value="">Select Sub Head...</option>
+                          {SUB_HEADS.map(sh => <option key={sh} value={sh}>{sh}</option>)}
+                        </select>
+                      </div>
+                      <div className="bill-form-group" style={{ margin: 0 }}>
+                        <label>Detail Head</label>
+                        <select
+                          tabIndex={-1}
+                          value={selectedDetailHead}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSelectedDetailHead(val);
+                            setFormData(prev => ({ ...prev, supplyTo: selectedSubHead ? (val ? `${selectedSubHead} | ${val}` : selectedSubHead) : val }));
+                          }}
+                          disabled={!selectedSubHead}
+                        >
+                          <option value="">Select Detail Head...</option>
+                          {selectedSubHead && DETAIL_HEADS_MAP[selectedSubHead]?.map(dh => <option key={dh} value={dh}>{dh}</option>)}
+                        </select>
+                      </div>
+                      <div className="bill-form-group" style={{ margin: 0 }}>
+                        <label>Invoice (PDF)</label>
+                        <div className="bill-file-upload-mini" onClick={triggerInvoiceInput}>
+                          <div className="upload-box">
+                            <UploadCloud size={18} color="#6366f1" />
+                            <span>{invoiceFile ? invoiceFile.name : 'Upload PDF'}</span>
                           </div>
-                        </div>
-
-                        <div className="bill-form-group" style={{ margin: 0 }}>
-                          <label>Supply Order (PDF) (Optional)</label>
-                          <div className="bill-file-upload-mini" onClick={triggerSupplyOrderInput}>
-                            <div className="upload-box">
-                              <UploadCloud size={20} color="#6366f1" />
-                              <span>{supplyOrderFile ? supplyOrderFile.name : 'Click to upload PDF file'}</span>
-                            </div>
-                            {supplyOrderFile && (
-                              <button type="button" tabIndex={-1} className="remove-file-btn" onClick={removeSupplyOrder}>
-                                <X size={14} /> Remove
-                              </button>
-                            )}
-                            <input 
-                              type="file" 
-                              ref={supplyOrderInputRef}
-                              onChange={handleSupplyOrderChange}
-                              accept=".pdf,application/pdf"
-                              style={{ display: 'none' }}
-                            />
-                          </div>
+                          {invoiceFile && (
+                            <button type="button" tabIndex={-1} className="remove-file-btn" onClick={removeInvoice}><X size={14} /></button>
+                          )}
+                          <input type="file" ref={invoiceInputRef} onChange={handleInvoiceChange} accept=".pdf,application/pdf" style={{ display: 'none' }} />
                         </div>
                       </div>
-                    )}
-                  </div>
-
-                  {/* Field 5: Save Button with Quick Save Lock */}
-                  <div className="bill-form-actions">
-                    <button 
-                      ref={saveButtonRef}
-                      tabIndex={5}
-                      type="submit" 
-                      disabled={isSubmitting}
-                      className="btn btn-primary btn-large"
-                      onKeyDown={handleSaveKeyDown}
-                      style={isSubmitting ? { opacity: 0.65, cursor: 'not-allowed', pointerEvents: 'none' } : undefined}
-                    >
-                      {isSubmitting ? '⏳ Saving...' : (
-                        <span>
-                          <span style={{ color: '#fca5a5', fontWeight: '900', marginRight: '0.35rem' }}>5.</span>
-                          Save
-                        </span>
-                      )}
-                    </button>
-                    <button type="button" tabIndex={6} className="btn btn-outline btn-large" onClick={handleReset}>Cancel/new entry</button>
-                  </div>
+                      <div className="bill-form-group" style={{ margin: 0 }}>
+                        <label>Supply Order (PDF)</label>
+                        <div className="bill-file-upload-mini" onClick={triggerSupplyOrderInput}>
+                          <div className="upload-box">
+                            <UploadCloud size={18} color="#6366f1" />
+                            <span>{supplyOrderFile ? supplyOrderFile.name : 'Upload PDF'}</span>
+                          </div>
+                          {supplyOrderFile && (
+                            <button type="button" tabIndex={-1} className="remove-file-btn" onClick={removeSupplyOrder}><X size={14} /></button>
+                          )}
+                          <input type="file" ref={supplyOrderInputRef} onChange={handleSupplyOrderChange} accept=".pdf,application/pdf" style={{ display: 'none' }} />
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </form>
                 ) : (
                   <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', height: '100%', overflowY: 'auto', paddingRight: '0.2rem' }}>
@@ -6036,12 +5947,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 )}
               </div>
 
-              {/* Right Column: Registered Bills Box (Hidden in Bulk Upload Mode so Bulk Screen expands to full width) */}
+              {/* BOTTOM: Full-Width Bill Register – Recent Entries / Registered Bills Table */}
               {entryMode !== 'bulk' && (
-              <div className="bill-table-list-container">
+              <div
+                className="bill-table-list-container"
+                style={{
+                  width: '100%',
+                  maxWidth: '100%',
+                  flex: '1 1 auto',
+                  minHeight: '360px'
+                }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexShrink: 0, flexWrap: 'wrap', gap: '0.6rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                    <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>Registered Bills</h3>
+                    <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: '900', color: '#0f294a' }}>Bill Register – Recent Entries (Registered Bills)</h3>
                     <div style={{ display: 'inline-flex', backgroundColor: '#e2e8f0', borderRadius: '0.45rem', padding: '0.16rem', gap: '0.16rem' }}>
                       <button
                         type="button"
