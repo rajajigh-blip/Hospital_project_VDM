@@ -2741,14 +2741,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setSuccessMsg(`✅ Bill ${savedRegNo} (${normalizedInvNo} • ₹${wholeAmount.toLocaleString('en-IN')}) saved! Ready for next Invoice Date.`);
 
       // CONTINUOUS ENTRY AUTO-RESET:
-      // 1. KEEP Company Name & Company Details unchanged (Standard Selection for 20-30+ consecutive bills)
-      // 2. KEEP previous Invoice Date (editable/selected for next bill)
-      // 3. CLEAR Invoice Number & Invoice Amount only
+      // 1. KEEP Company Name & all Company Master Details unchanged
+      // 2. CLEAR Invoice Date, Invoice Number & Invoice Amount so user can immediately type next bill
       setFormData(prev => ({
         ...prev,
         billRegisterNo: '',
         receivedDate: stickyBrDate || getCurrentDateDMY(),
-        invoiceDate: cleanInvDateStr,
+        invoiceDate: '',
         invoiceNo: '',
         invoiceSubNo: '',
         amount: '',
@@ -2757,6 +2756,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         supplyTo: 'General | General',
         billForwardTo: ''
       }));
+      setInvoiceDateError('');
       setInvoiceFile(null);
       setSupplyOrderFile(null);
       setInvoiceDuplicateWarning('');
