@@ -1079,30 +1079,69 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       };
 
       let savedOk = false;
+      // 1. Primary Direct PostgreSQL Persistence (/api/bills-workflow-sync UPDATE_BILL)
       try {
-        const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
-          method: 'PUT',
+        const sqlUpdRes = await fetch('/api/bills-workflow-sync', {
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(fullPayload)
+          body: JSON.stringify({
+            action: 'UPDATE_BILL',
+            id,
+            originalBillRegisterNo: originalBill?.billRegisterNo || updatedFields.billRegisterNo,
+            billRegisterNo: updatedFields.billRegisterNo,
+            billRegisterDate: updatedFields.billRegisterDate,
+            receivedDate: updatedFields.receivedDate,
+            companyCode: updatedFields.companyCode,
+            companyName: updatedFields.companyName,
+            companyNameAndAddress: updatedFields.companyNameAndAddress,
+            invoiceNo: updatedFields.invoiceNo,
+            invoiceDate: updatedFields.invoiceDate,
+            amount: parsedAmount,
+            supplyOrderNo: updatedFields.supplyOrderNo,
+            editComment: updatedFields.editComment,
+            editedBy: updatedFields.lastEditedBy,
+            sourceTable: assistantType || 'A1'
+          })
         });
-        if (res.ok) savedOk = true;
-      } catch (err) {}
+        const sqlUpdData = await sqlUpdRes.json().catch(() => null);
+        if (sqlUpdRes.status === 409 && sqlUpdData?.duplicateBlocked && sqlUpdData?.match) {
+          setEditBillDuplicatePopup({
+            invoiceNo: sqlUpdData.match.invoiceNo,
+            billRegisterNo: sqlUpdData.match.billRegisterNo,
+            tableStatus: sqlUpdData.match.tableStatus,
+            locationLabel: sqlUpdData.match.locationLabel
+          });
+          setEditBillSaving(false);
+          return;
+        }
+        if (sqlUpdRes.ok && sqlUpdData?.success !== false) {
+          savedOk = true;
+        }
+      } catch (sqlErr) {
+        console.warn('Direct PostgreSQL UPDATE_BILL warning:', sqlErr);
+      }
+
+      // 2. Non-blocking background sync to legacy backend endpoints
+      fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fullPayload)
+      }).catch(() => {});
 
       if (!savedOk) {
-        try {
-          const fallbackRes = await fetch(`${API_BASE_URL}/api/bills/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(fullPayload)
-          });
-          if (fallbackRes.ok) savedOk = true;
-        } catch (err) {}
+        setEditBillDuplicateError('PostgreSQL Database update failed. Please try again.');
+        setEditBillSaving(false);
+        return;
       }
 
       // Update local state immediately so Screen, PDF, and Excel reflect new values right away
       const patchList = (list) =>
         Array.isArray(list)
-          ? list.map(b => (b && String(b.id) === String(id) ? { ...b, ...updatedFields } : b))
+          ? list.map(b => (
+              b && (String(b.id) === String(id) || (originalBill?.billRegisterNo && String(b.billRegisterNo || '').trim().toUpperCase() === String(originalBill.billRegisterNo).trim().toUpperCase()))
+                ? { ...b, ...updatedFields }
+                : b
+            ))
           : list;
 
       setBills(prev => patchList(prev));
@@ -1110,6 +1149,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       setPaidBills(prev => patchList(prev));
       setForwardedBills(prev => patchList(prev));
       setReceivedFilteredBills(prev => (Array.isArray(prev) ? patchList(prev) : prev));
+
+      try {
+        const syncBc = new BroadcastChannel('hospital_bills_sync');
+        syncBc.postMessage({ type: 'BILL_UPDATED', id, billRegisterNo: updatedFields.billRegisterNo });
+        syncBc.close();
+      } catch (e) {}
 
       // Record permanent Audit History entry
       try {
@@ -1129,7 +1174,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       } catch (e) {}
 
       if (typeof fetchBills === 'function') {
-        fetchBills();
+        await fetchBills(true);
       }
       setEditBillModalData(null);
       setEditBillSuccessModalOpen(true);

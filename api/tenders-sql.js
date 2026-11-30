@@ -4546,6 +4546,153 @@ export default async function handler(req, res) {
           });
         }
 
+        // Synchronised Edit -> Save -> Update across Existing PostgreSQL Tables (new_bill_details + a1 + a4)
+        // Strictly updates EXISTING records only (NEVER creates a new DB, NEVER deletes or inserts duplicate rows)
+        if (action === 'UPDATE_BILL') {
+          const billId = Number(body.id) || 0;
+          const origReg = String(body.originalBillRegisterNo || body.billRegisterNo || '').trim();
+          const newReg = String(body.billRegisterNo || origReg).trim();
+          const compAddr = String(body.companyNameAndAddress || [body.companyName, body.address].filter(Boolean).join(', ') || '').trim();
+          const cleanInv = String(body.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-');
+          const parsedAmt = Math.round(Number(body.amount) || 0);
+          const editedBy = String(body.editedBy || body.lastEditedBy || 'Staff').trim();
+          const editComment = String(body.editComment || 'Bill updated').trim();
+          const sourceTbl = String(body.sourceTable || '').toUpperCase();
+
+          const toIsoDate = (val) => {
+            if (!val) return null;
+            const s = String(val).trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.substring(0, 10);
+            const m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+            if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+            return null;
+          };
+          const isoReceivedDate = toIsoDate(body.receivedDate || body.billRegisterDate);
+          const isoInvoiceDate = toIsoDate(body.invoiceDate);
+          const isoSupplyOrderDate = toIsoDate(body.supplyOrderDate);
+          const supplyOrderNo = body.supplyOrderNo != null ? String(body.supplyOrderNo).trim() : null;
+          const supplyTo = body.supplyTo != null ? String(body.supplyTo).trim() : null;
+          const billForwardTo = body.billForwardTo != null ? String(body.billForwardTo).trim() : null;
+
+          if (!origReg && !billId) {
+            return res.status(400).json({ success: false, message: 'Bill ID or Register No is required to update.' });
+          }
+
+          // Active-Only Duplicate Check (Company + Invoice No, excluding this bill itself)
+          if (cleanInv && compAddr) {
+            const dupMatch = await findGlobalDuplicateAcrossAllTables({
+              companyCode: body.companyCode,
+              companyName: body.companyName,
+              companyNameAndAddress: compAddr,
+              invoiceNo: cleanInv,
+              excludeBillRegisterNo: origReg || newReg
+            });
+            if (dupMatch) {
+              return res.status(409).json({
+                success: false,
+                duplicateBlocked: true,
+                match: dupMatch,
+                message: `Duplicate Invoice No. "${cleanInv}" already exists in ${dupMatch.locationLabel} (${dupMatch.billRegisterNo}).`
+              });
+            }
+          }
+
+          let updatedMasterCount = 0;
+          let updatedA1Count = 0;
+          let updatedA4Count = 0;
+          try {
+            await db.query('BEGIN');
+            const origRegU = origReg.toUpperCase();
+
+            // 1. Update existing record in new_bill_details
+            const mRes = await db.query(
+              `UPDATE new_bill_details
+               SET bill_register_no = COALESCE(NULLIF($1, ''), bill_register_no),
+                   received_date = COALESCE($2::date, received_date),
+                   company_name_address = COALESCE(NULLIF($3, ''), company_name_address),
+                   invoice_no = COALESCE(NULLIF($4, ''), invoice_no),
+                   invoice_date = COALESCE($5::date, invoice_date),
+                   amount = $6,
+                   supply_order_no = COALESCE($7, supply_order_no),
+                   supply_order_date = COALESCE($8::date, supply_order_date),
+                   supply_to = COALESCE($9, supply_to),
+                   bill_forward_to = COALESCE($10, bill_forward_to),
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE ($11 <> '' AND UPPER(TRIM(bill_register_no)) = $11)
+                  OR ($12 > 0 AND $13 = 'MASTER' AND id = $12)`,
+              [
+                newReg, isoReceivedDate, compAddr, cleanInv, isoInvoiceDate, parsedAmt,
+                supplyOrderNo, isoSupplyOrderDate, supplyTo, billForwardTo,
+                origRegU, billId, sourceTbl || 'MASTER'
+              ]
+            );
+            updatedMasterCount = mRes.rowCount || 0;
+
+            // 2. Update existing record in a1 (B1 Assistant Existing Master DB)
+            const a1Res = await db.query(
+              `UPDATE a1
+               SET bill_register_no = COALESCE(NULLIF($1, ''), bill_register_no),
+                   received_date = COALESCE($2::date, received_date),
+                   company_name_address = COALESCE(NULLIF($3, ''), company_name_address),
+                   invoice_no = COALESCE(NULLIF($4, ''), invoice_no),
+                   invoice_date = COALESCE($5::date, invoice_date),
+                   amount = $6,
+                   supply_order_no = COALESCE($7, supply_order_no)
+               WHERE ($8 <> '' AND UPPER(TRIM(bill_register_no)) = $8)
+                  OR ($9 > 0 AND ($10 = 'A1' OR $10 = 'B1') AND id = $9)`,
+              [newReg, isoReceivedDate, compAddr, cleanInv, isoInvoiceDate, parsedAmt, supplyOrderNo, origRegU, billId, sourceTbl]
+            );
+            updatedA1Count = a1Res.rowCount || 0;
+
+            // 3. Update existing record in a4 (CMCHIS Assistant Existing Master DB)
+            const a4Res = await db.query(
+              `UPDATE a4
+               SET bill_register_no = COALESCE(NULLIF($1, ''), bill_register_no),
+                   received_date = COALESCE($2::date, received_date),
+                   company_name_address = COALESCE(NULLIF($3, ''), company_name_address),
+                   invoice_no = COALESCE(NULLIF($4, ''), invoice_no),
+                   invoice_date = COALESCE($5::date, invoice_date),
+                   amount = $6,
+                   supply_order_no = COALESCE($7, supply_order_no)
+               WHERE ($8 <> '' AND UPPER(TRIM(bill_register_no)) = $8)
+                  OR ($9 > 0 AND ($10 = 'A4' OR $10 = 'B4' OR $10 = 'CMCHIS') AND id = $9)`,
+              [newReg, isoReceivedDate, compAddr, cleanInv, isoInvoiceDate, parsedAmt, supplyOrderNo, origRegU, billId, sourceTbl]
+            );
+            updatedA4Count = a4Res.rowCount || 0;
+
+            // 4. Permanent Audit Trail
+            try {
+              await db.query(
+                `INSERT INTO bill_correction_audit_trails (
+                  bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
+                ) VALUES ($1, CURRENT_TIMESTAMP, $2, $3, $2, 'EDITED', $4, $5)`,
+                [
+                  newReg || origReg || String(billId),
+                  sourceTbl || 'BILLING_ENTRY',
+                  editedBy,
+                  editComment,
+                  `Updated Invoice: ${cleanInv}, Amount: ${parsedAmt} (Master:${updatedMasterCount}, A1:${updatedA1Count}, A4:${updatedA4Count})`
+                ]
+              );
+            } catch (auditErr) {}
+
+            await db.query('COMMIT');
+          } catch (updErr) {
+            await db.query('ROLLBACK').catch(() => {});
+            throw updErr;
+          }
+
+          const state = await fetchSynchronizedBillState();
+          return res.status(200).json({
+            ...state,
+            success: true,
+            updatedMasterCount,
+            updatedA1Count,
+            updatedA4Count,
+            message: 'Bill updated permanently in PostgreSQL.'
+          });
+        }
+
         if (['CREATE_BATCH', 'FORWARD_NEXT_LEVEL', 'PAID_ALL', 'PUSHBACK'].includes(action)) {
           const rawIds = Array.isArray(body.ids) ? body.ids.map(x => Number(x)).filter(n => !isNaN(n) && n > 0) : [];
           const rawRegNos = Array.isArray(body.regNos) ? body.regNos.map(x => String(x || '').trim().toUpperCase()).filter(Boolean) : [];

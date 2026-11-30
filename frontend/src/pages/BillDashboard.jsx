@@ -1764,14 +1764,45 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         billForwardTo: editFormData.billForwardTo
       };
 
-      const res = await fetch(`${API_BASE_URL}/api/bills/${editingBill.id}`, {
+      // 1. Primary Direct PostgreSQL Persistence (/api/bills-workflow-sync UPDATE_BILL)
+      let directSqlUpdated = false;
+      const sqlUpdRes = await fetch('/api/bills-workflow-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'UPDATE_BILL',
+          id: editingBill.id,
+          originalBillRegisterNo: editingBill.billRegisterNo || payload.billRegisterNo,
+          ...payload,
+          editedBy: 'Billing Entry Staff',
+          sourceTable: 'MASTER'
+        })
+      });
+      const sqlUpdData = await sqlUpdRes.json().catch(() => ({}));
+      if (sqlUpdRes.status === 409 && sqlUpdData?.duplicateBlocked) {
+        setEditError(sqlUpdData.message || 'Duplicate Invoice Number detected.');
+        setIsSavingEdit(false);
+        return;
+      }
+      if (sqlUpdRes.ok && sqlUpdData?.success !== false) {
+        directSqlUpdated = true;
+      }
+
+      // 2. Non-blocking sync to legacy backend endpoint
+      fetch(`${API_BASE_URL}/api/bills/${editingBill.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
+      }).catch(() => {});
 
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && (data.success || !data.error)) {
+      if (directSqlUpdated) {
+        // Immediately patch React state so screen updates without delay
+        const patchList = (list) =>
+          Array.isArray(list)
+            ? list.map(b => (b && (String(b.id) === String(editingBill.id) || (editingBill.billRegisterNo && b.billRegisterNo === editingBill.billRegisterNo)) ? { ...b, ...payload } : b))
+            : list;
+        setBills(prev => patchList(prev));
+        setAllBills(prev => patchList(prev));
         try {
           const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
           const updatedStored = stored.map(s => {
@@ -1781,13 +1812,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             return s;
           });
           localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updatedStored));
+          const syncBc = new BroadcastChannel('hospital_bills_sync');
+          syncBc.postMessage({ type: 'BILL_UPDATED', id: editingBill.id, billRegisterNo: payload.billRegisterNo });
+          syncBc.close();
         } catch (err) {}
 
         setEditingBill(null);
-        fetchBills();
-        alert('Bill updated successfully!');
+        await fetchBills(true);
+        setSuccessMsg('✅ Bill updated permanently in PostgreSQL Database!');
       } else {
-        setEditError(data.message || 'Failed to update bill.');
+        setEditError(sqlUpdData.message || 'Failed to update bill in PostgreSQL.');
       }
     } catch (err) {
       console.error(err);
