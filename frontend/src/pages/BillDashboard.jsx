@@ -5,6 +5,7 @@ import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import CentralMasterTableView from '../components/CentralMasterTableView';
 import DbMaster521View from '../components/DbMaster521View';
+import B1DbMasterView from '../components/B1DbMasterView';
 import { autoSaveToDbMaster, markForwardedInDbMaster, deleteFromDbMaster } from '../utils/dbMasterStore';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
@@ -4062,6 +4063,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               </div>
               <span style={{ fontWeight: '900', color: '#0f172a' }}>DB Master</span>
             </button>
+            <button
+              className={`bill-nav-item ${activeTab === 'B1_DB_MASTER' ? 'active' : ''}`}
+              onClick={() => setActiveTab('B1_DB_MASTER')}
+              title={isSidebarCollapsed ? "B1 DB Master (Empty DB)" : ""}
+              style={{
+                marginTop: '0.35rem',
+                border: activeTab === 'B1_DB_MASTER' ? '1.5px solid #162d6e' : '1.5px solid #93c5fd',
+                backgroundColor: activeTab === 'B1_DB_MASTER' ? '#dbeafe' : '#eff6ff',
+                borderRadius: '0.55rem',
+                padding: isSidebarCollapsed ? '0.5rem 0.4rem' : '0.5rem 0.7rem',
+              }}
+            >
+              <div style={{ width: '28px', height: '28px', borderRadius: '0.45rem', backgroundColor: '#1e3a8a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Layers size={16} color="#ffffff" />
+              </div>
+              <span style={{ fontWeight: '900', color: '#162d6e' }}>B1 DB Master</span>
+            </button>
           </div>
         </aside>
       )}
@@ -4108,6 +4126,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 { id: 'NEW_BILL', label: 'New Bill Entry' },
                 { id: 'COMPANY_MASTER', label: 'Company Details' },
                 { id: 'DB_MASTER', label: 'DB Master (Auto Save)' },
+                { id: 'B1_DB_MASTER', label: 'B1 DB Master' },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -6366,6 +6385,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             <div style={{ flexGrow: 1, overflowY: 'auto' }}>
               <ErrorBoundary>
                 <DbMaster521View />
+              </ErrorBoundary>
+            </div>
+          )}
+
+          {activeTab === 'B1_DB_MASTER' && (
+            <div style={{ flexGrow: 1, overflowY: 'auto' }}>
+              <ErrorBoundary>
+                <B1DbMasterView onBack={() => setActiveTab('NEW_BILL')} />
               </ErrorBoundary>
             </div>
           )}

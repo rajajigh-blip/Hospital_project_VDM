@@ -9,6 +9,7 @@ import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
 import BillingDbBackupView from '../components/BillingDbBackupView';
+import B1DbMasterView from '../components/B1DbMasterView';
 import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
@@ -8562,6 +8563,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 >
                   <Layers size={16} /> MASTER TABLE ({masterTableAllSynchronizedRows.length})
                 </button>
+                {(assistantType === 'A1' || assistantType === 'B1') && (
+                  <button
+                    onClick={() => { setActiveTab('b1_db_master'); setSelectedBills(new Set()); }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      padding: '0.42rem 0.95rem',
+                      borderRadius: '0.45rem',
+                      border: activeTab === 'b1_db_master' ? '2px solid #162d6e' : '1.5px solid #1e3a8a',
+                      backgroundColor: activeTab === 'b1_db_master' ? '#162d6e' : '#ffffff',
+                      color: activeTab === 'b1_db_master' ? '#FFFFFF' : '#162d6e',
+                      cursor: 'pointer',
+                      fontWeight: '800',
+                      fontSize: '0.88rem',
+                      boxShadow: '0 2px 5px rgba(22, 45, 110, 0.14)'
+                    }}
+                    title="Open Dedicated Empty B1 DB Master Database"
+                  >
+                    <span style={{ width: '22px', height: '22px', borderRadius: '0.35rem', backgroundColor: activeTab === 'b1_db_master' ? 'rgba(255,255,255,0.2)' : '#1e3a8a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <Layers size={14} color="#ffffff" />
+                    </span>
+                    <span>B1 DB Master (0)</span>
+                  </button>
+                )}
                 <button
                   onClick={() => handleOpenBatchEntryWorkflow()}
                   style={{
@@ -10605,7 +10631,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </>
           )}
 
-          {activeTab === 'master_table' ? (
+          {activeTab === 'b1_db_master' ? (
+            <div style={{ marginBottom: '2rem' }}>
+              <B1DbMasterView onBack={() => setActiveTab('pending')} />
+            </div>
+          ) : activeTab === 'master_table' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '2rem' }}>
               {/* MASTER TABLE HEADER BANNER */}
               <div style={{
