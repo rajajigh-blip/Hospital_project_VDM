@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, FileSpreadsheet, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen, Edit2, Edit, Database } from 'lucide-react';
+import { Filter, Users, ArrowRight, ArrowLeft, Trash2, Check, Download, AlertCircle, RefreshCw, RotateCcw, X, Eye, FileText, FileSpreadsheet, CheckCircle2, CheckCircle, ChevronRight, Search, FileDown, Plus, CreditCard, Sparkles, CheckSquare, List, Building, Building2, ShieldAlert, ShieldCheck, ClipboardList, ClipboardCheck, Clipboard, UserCheck, LogOut, Clock, IndianRupee, Layers, FilePlus, User, Upload, FileUp, BookOpen, Edit2, Edit, Database, Home } from 'lucide-react';
+import tnLogo from '../assets/tn_logo.jpg';
 import { SuccessModal, ConfirmModal } from '../components/UIComponents';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { ClearAllStepModal } from '../components/ClearAllStepModal';
@@ -8533,28 +8534,162 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </aside>
 
       <main className="stock-main-content" style={{ flex: 1, minWidth: 0 }}>
-        <header className="stock-topbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            {isUnifiedView && onBackToDash && (
-              <button className="btn btn-outline" onClick={onBackToDash} style={{ marginRight: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
-                <ArrowLeft size={16} /> Back to Dashboard
+        <header className="stock-topbar" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', padding: '0.4rem 0.65rem' }}>
+          {/* Row 1: Unified Single-Line Header (Emblem | B1/CMCHIS | Home + Doc | Module Title  <--->  View, PDF, Excel, Abstract, Quick Delete, Logout, Close) */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'nowrap', minWidth: 0 }}>
+              {isUnifiedView && onBackToDash && (
+                <button className="btn btn-outline" onClick={onBackToDash} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.28rem 0.6rem', fontSize: '0.78rem' }}>
+                  <ArrowLeft size={14} /> Back
+                </button>
+              )}
+              <img
+                src={tnLogo}
+                alt="Tamil Nadu Emblem"
+                style={{ width: '30px', height: '30px', borderRadius: '50%', objectFit: 'contain', flexShrink: 0 }}
+              />
+              <span style={{ color: '#cbd5e1', fontWeight: '700' }}>|</span>
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #0f294a 0%, #1d4ed8 100%)',
+                  color: '#ffffff',
+                  padding: '0.28rem 0.72rem',
+                  borderRadius: '0.4rem',
+                  fontWeight: '900',
+                  fontSize: '0.88rem',
+                  whiteSpace: 'nowrap',
+                  boxShadow: '0 2px 5px rgba(29, 78, 216, 0.25)'
+                }}
+              >
+                {assistantType === 'A4' || assistantType === 'B4' || assistantType === 'CMCHIS'
+                  ? 'CMCHIS (Assistant-4)'
+                  : (assistantType === 'A1' || assistantType === 'B1')
+                    ? 'B1 (Assistant-1)'
+                    : dashInfo.dashboardTitle}
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                title="Home"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '0.38rem',
+                  border: '1.5px solid #93c5fd',
+                  backgroundColor: '#eff6ff',
+                  color: '#1d4ed8',
+                  cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                <Home size={16} />
               </button>
-            )}
-            <div className="topbar-title">
-              {dashInfo.dashboardTitle}
+              <button
+                type="button"
+                onClick={() => setActiveTab('pending')}
+                title="Pending Bills"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '0.38rem',
+                  border: '1.5px solid #93c5fd',
+                  backgroundColor: '#eff6ff',
+                  color: '#1d4ed8',
+                  cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                <FileText size={16} />
+              </button>
+              <div
+                style={{
+                  padding: '0.28rem 0.75rem',
+                  borderRadius: '0.4rem',
+                  backgroundColor: '#f1f5f9',
+                  border: '1px solid #cbd5e1',
+                  color: '#0f172a',
+                  fontWeight: '800',
+                  fontSize: '0.84rem',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                Receipts, Batch &amp; Proceedings Module
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.32rem', flexWrap: 'nowrap' }}>
+              {assistantType !== 'RC' && (
+                <CompanyWiseBillReportModal
+                  dashboardMode="B1_ASSISTANT"
+                  receivedBills={bills}
+                  processingBills={[...(bills || []), ...(forwardedBills || [])]}
+                  completedBills={paidBills}
+                  allBills={masterTableAllSynchronizedRows}
+                  compactLabels={true}
+                />
+              )}
+
+              {canCreateBatch && (
+                <button
+                  type="button"
+                  onClick={() => setShowQuickDeleteModal(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.28rem',
+                    padding: '0.32rem 0.62rem',
+                    borderRadius: '6px',
+                    border: '1.5px solid #dc2626',
+                    backgroundColor: '#fef2f2',
+                    color: '#b91c1c',
+                    cursor: 'pointer',
+                    fontWeight: '900',
+                    fontSize: '0.76rem',
+                    whiteSpace: 'nowrap'
+                  }}
+                  title="Company-wise Quick Delete (Keyboard Continuous Delete by Invoice Year & Number)"
+                >
+                  <Trash2 size={14} /> QUICK DELETE
+                </button>
+              )}
+
+              <button
+                onClick={handleLogout}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', padding: '0.32rem 0.68rem', borderRadius: '6px', border: '1px solid #b91c1c', backgroundColor: '#dc2626', color: '#ffffff', cursor: 'pointer', fontWeight: '800', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+                title="Logout"
+              >
+                <LogOut size={14} /> Logout
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px', borderRadius: '6px', border: 'none', backgroundColor: '#b91c1c', color: '#ffffff', cursor: 'pointer', fontWeight: '900' }}
+                title="Close"
+              >
+                <X size={15} />
+              </button>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+
+          {/* Row 2: Single-Line Compact Module Toolbar */}
+          <div style={{ display: 'flex', gap: '0.32rem', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
             {/* Recycle Bin Topbar Button (JAO only) */}
             {isJao && (
               <button
                 onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3', backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#fff1f2', color: '#9f1239', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.32rem', padding: '0.28rem 0.65rem', borderRadius: '0.38rem', border: activeTab === 'deleted' ? '2px solid #e11d48' : '1.5px solid #fecdd3', backgroundColor: activeTab === 'deleted' ? '#ffe4e6' : '#fff1f2', color: '#9f1239', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
                 title="Recycle Bin / Deleted Bills"
               >
-                <RecycleBinIcon size={18} /> Recycle Bin
+                <RecycleBinIcon size={15} /> Recycle Bin
                 {(deletedBillsStats.count > 0 || deletedBills.length > 0 || deletedBillsCount > 0) && (
-                  <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.75rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800', marginLeft: '0.2rem' }}>
+                  <span style={{ backgroundColor: '#e11d48', color: 'white', fontSize: '0.7rem', padding: '0.05rem 0.4rem', borderRadius: '9999px', fontWeight: '800' }}>
                     {deletedBillsStats.count || deletedBills.length || deletedBillsCount}
                   </span>
                 )}
@@ -8562,68 +8697,66 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             )}
 
             {/* Duplicate Check & Pending Report for CMCHIS & B1 */}
-            <>
-              <button
-                onClick={() => setShowDuplicateCheckModal(true)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  padding: '0.5rem 0.95rem',
-                  borderRadius: '0.4rem',
-                  border: duplicateReport.duplicateGroups.length > 0 ? '2px solid #dc2626' : '1.5px solid #0284c7',
-                  backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#fef2f2' : '#f0f9ff',
-                  color: duplicateReport.duplicateGroups.length > 0 ? '#b91c1c' : '#0369a1',
-                  cursor: 'pointer',
-                  fontWeight: '700',
-                  fontSize: '0.88rem'
-                }}
-                title="Duplicate Entry Rule Check & Verification"
-              >
-                <ShieldCheck size={16} />
-                <span>Duplicate Check</span>
-                <span style={{
-                  backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#dc2626' : '#0284c7',
-                  color: '#ffffff',
-                  fontSize: '0.72rem',
-                  padding: '0.1rem 0.45rem',
-                  borderRadius: '9999px',
-                  fontWeight: '800'
-                }}>
-                  {duplicateReport.duplicateGroups.length}
-                </span>
-              </button>
+            <button
+              onClick={() => setShowDuplicateCheckModal(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.32rem',
+                padding: '0.28rem 0.65rem',
+                borderRadius: '0.38rem',
+                border: duplicateReport.duplicateGroups.length > 0 ? '1.5px solid #dc2626' : '1.5px solid #0284c7',
+                backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#fef2f2' : '#f0f9ff',
+                color: duplicateReport.duplicateGroups.length > 0 ? '#b91c1c' : '#0369a1',
+                cursor: 'pointer',
+                fontWeight: '800',
+                fontSize: '0.78rem',
+                whiteSpace: 'nowrap'
+              }}
+              title="Duplicate Entry Rule Check & Verification"
+            >
+              <ShieldCheck size={14} />
+              <span>Duplicate Check</span>
+              <span style={{
+                backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#dc2626' : '#0284c7',
+                color: '#ffffff',
+                fontSize: '0.7rem',
+                padding: '0.05rem 0.38rem',
+                borderRadius: '9999px',
+                fontWeight: '800'
+              }}>
+                {duplicateReport.duplicateGroups.length}
+              </span>
+            </button>
 
-              <button
-                onClick={() => setShowPendingReportModal(true)}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E5E7EB', color: '#334155', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-              >
-                <FileText size={16} /> Pending REPORT
-              </button>
-            </>
+            <button
+              onClick={() => setShowPendingReportModal(true)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.32rem', padding: '0.28rem 0.65rem', borderRadius: '0.38rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E5E7EB', color: '#334155', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+            >
+              <FileText size={14} /> Pending REPORT
+            </button>
 
             {/* 1-Click Database Backup (Available for JAO, CMCHIS & B1) */}
             {(isJao || canCreateBatch) && (
               <button
                 onClick={() => setActiveTab('db_backup')}
                 style={{ 
-                  display: 'flex', 
+                  display: 'inline-flex', 
                   alignItems: 'center', 
-                  gap: '0.45rem', 
-                  padding: '0.5rem 1.15rem', 
-                  borderRadius: '0.4rem', 
-                  border: activeTab === 'db_backup' ? '2px solid #be185d' : '1.5px solid #f472b6', 
+                  gap: '0.32rem', 
+                  padding: '0.28rem 0.68rem', 
+                  borderRadius: '0.38rem', 
+                  border: activeTab === 'db_backup' ? '1.5px solid #be185d' : '1.5px solid #f472b6', 
                   backgroundColor: activeTab === 'db_backup' ? '#be185d' : '#fdf2f8', 
                   color: activeTab === 'db_backup' ? '#ffffff' : '#be185d', 
                   cursor: 'pointer', 
                   fontWeight: '800', 
-                  fontSize: '0.9rem',
-                  boxShadow: '0 2px 5px rgba(190, 24, 93, 0.15)',
-                  transition: 'all 0.15s ease'
+                  fontSize: '0.78rem',
+                  whiteSpace: 'nowrap'
                 }}
                 title="1-Click Database Backup (SQL, JSON, Excel)"
               >
-                <Database size={16} /> 1-Click Database Backup
+                <Database size={14} /> 1-Click Database Backup
               </button>
             )}
 
@@ -8632,66 +8765,64 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <button
                   onClick={() => { setActiveTab('master_table'); setSelectedBills(new Set()); }}
                   style={{
-                    display: 'flex',
+                    display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '0.4rem',
-                    padding: '0.52rem 1.05rem',
-                    borderRadius: '0.45rem',
-                    border: activeTab === 'master_table' ? '2px solid #1e3a8a' : '1.5px solid #2563eb',
+                    gap: '0.32rem',
+                    padding: '0.28rem 0.68rem',
+                    borderRadius: '0.38rem',
+                    border: activeTab === 'master_table' ? '1.5px solid #1e3a8a' : '1.5px solid #2563eb',
                     backgroundColor: activeTab === 'master_table' ? '#1e3a8a' : '#eff6ff',
                     color: activeTab === 'master_table' ? '#FFFFFF' : '#1e3a8a',
                     cursor: 'pointer',
                     fontWeight: '800',
-                    fontSize: '0.88rem'
+                    fontSize: '0.78rem',
+                    whiteSpace: 'nowrap'
                   }}
                   title="Open Separate 15-Column Master Table Window"
                 >
-                  <Layers size={16} /> MASTER TABLE ({masterTableAllSynchronizedRows.length})
+                  <Layers size={14} /> MASTER TABLE ({masterTableAllSynchronizedRows.length})
                 </button>
                 {(assistantType === 'A1' || assistantType === 'B1') && (
                   <button
                     onClick={() => { setActiveTab('b1_db_master'); setSelectedBills(new Set()); }}
                     style={{
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '0.45rem',
-                      padding: '0.42rem 0.95rem',
-                      borderRadius: '0.45rem',
-                      border: activeTab === 'b1_db_master' ? '2px solid #162d6e' : '1.5px solid #1e3a8a',
+                      gap: '0.32rem',
+                      padding: '0.26rem 0.65rem',
+                      borderRadius: '0.38rem',
+                      border: activeTab === 'b1_db_master' ? '1.5px solid #162d6e' : '1.5px solid #1e3a8a',
                       backgroundColor: activeTab === 'b1_db_master' ? '#162d6e' : '#ffffff',
                       color: activeTab === 'b1_db_master' ? '#FFFFFF' : '#162d6e',
                       cursor: 'pointer',
                       fontWeight: '800',
-                      fontSize: '0.88rem',
-                      boxShadow: '0 2px 5px rgba(22, 45, 110, 0.14)'
+                      fontSize: '0.78rem',
+                      whiteSpace: 'nowrap'
                     }}
                     title="Open Dedicated Empty B1 DB Master Database"
                   >
-                    <span style={{ width: '22px', height: '22px', borderRadius: '0.35rem', backgroundColor: activeTab === 'b1_db_master' ? 'rgba(255,255,255,0.2)' : '#1e3a8a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Layers size={14} color="#ffffff" />
-                    </span>
-                    <span>B1 DB Master (0)</span>
+                    <Layers size={13} /> B1 DB Master (0)
                   </button>
                 )}
                 <button
                   onClick={() => handleOpenBatchEntryWorkflow()}
                   style={{
-                    display: 'flex',
+                    display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '0.4rem',
-                    padding: '0.52rem 1.05rem',
-                    borderRadius: '0.45rem',
-                    border: '1.5px solid #547A9D',
-                    backgroundColor: '#547A9D',
+                    gap: '0.32rem',
+                    padding: '0.28rem 0.68rem',
+                    borderRadius: '0.38rem',
+                    border: '1.5px solid #1d4ed8',
+                    backgroundColor: '#2563eb',
                     color: '#FFFFFF',
                     cursor: 'pointer',
                     fontWeight: '800',
-                    fontSize: '0.88rem',
-                    boxShadow: '0 2px 6px rgba(84, 122, 157, 0.3)'
+                    fontSize: '0.78rem',
+                    whiteSpace: 'nowrap'
                   }}
                   title="Open Initial Payment Details & Batch Entry Window"
                 >
-                  <FileText size={16} /> BATCH ENTRY {activeBatchBillsForPreview.length > 0 ? `(${activeBatchBillsForPreview.length})` : ''}
+                  <FileText size={14} /> BATCH ENTRY {activeBatchBillsForPreview.length > 0 ? `(${activeBatchBillsForPreview.length})` : ''}
                 </button>
                 <button
                   onClick={() => {
@@ -8700,62 +8831,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     setBatchModalTab('preview');
                     setShowLiveProceedingPreview(true);
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.5rem 0.9rem', borderRadius: '0.4rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E5E7EB', color: '#334155', cursor: 'pointer', fontWeight: '800', fontSize: '0.84rem' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.28rem 0.65rem', borderRadius: '0.38rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E5E7EB', color: '#334155', cursor: 'pointer', fontWeight: '800', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
                   title="Live Proceeding Preview & Test/Final Proceeding Download"
                 >
-                  <Eye size={15} /> Preview Proceeding
+                  <Eye size={14} /> Preview Proceeding
                 </button>
                 <button
                   onClick={handleClickCompleteBatch}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.5rem 0.95rem', borderRadius: '0.4rem', border: '1.5px solid #547A9D', backgroundColor: '#547A9D', color: '#FFFFFF', cursor: 'pointer', fontWeight: '800', fontSize: '0.84rem', boxShadow: '0 2px 4px rgba(84, 122, 157, 0.25)' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.28rem 0.72rem', borderRadius: '0.38rem', border: '1.5px solid #1d4ed8', backgroundColor: '#1e40af', color: '#FFFFFF', cursor: 'pointer', fontWeight: '800', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
                   title="Complete Batch & Open Bulk Payment"
                 >
-                  <CheckCircle2 size={15} /> COMPLETE BATCH & OPEN BULK PAYMENT ({activeBatchBillsForPreview.length})
+                  <CheckCircle2 size={14} /> COMPLETE BATCH &amp; OPEN BULK PAYMENT ({activeBatchBillsForPreview.length})
                 </button>
               </>
             )}
-
-            {assistantType !== 'RC' && (
-              <CompanyWiseBillReportModal
-                dashboardMode="B1_ASSISTANT"
-                receivedBills={bills}
-                processingBills={[...(bills || []), ...(forwardedBills || [])]}
-                completedBills={paidBills}
-                allBills={masterTableAllSynchronizedRows}
-              />
-            )}
-
-            {canCreateBatch && (
-              <button
-                type="button"
-                onClick={() => setShowQuickDeleteModal(true)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  padding: '0.4rem 0.85rem',
-                  borderRadius: '0.4rem',
-                  border: '2px solid #dc2626',
-                  backgroundColor: '#fef2f2',
-                  color: '#b91c1c',
-                  cursor: 'pointer',
-                  fontWeight: '900',
-                  fontSize: '0.82rem',
-                  whiteSpace: 'nowrap'
-                }}
-                title="Company-wise Quick Delete (Keyboard Continuous Delete by Invoice Year & Number)"
-              >
-                <Trash2 size={15} /> QUICK DELETE
-              </button>
-            )}
-
-            <button
-              onClick={handleLogout}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ef4444', backgroundColor: '#dc2626', color: '#ffffff', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
-              title="Logout"
-            >
-              <LogOut size={16} /> Logout
-            </button>
           </div>
         </header>
 
@@ -11162,9 +11251,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               </span>
                             </td>
 
-                            {/* 6. Company Name */}
-                            <td style={{ padding: '0.65rem', fontWeight: '700', color: '#0f172a', maxWidth: '200px' }}>
-                              {compMaster.companyName !== '—' ? compMaster.companyName : bill.cleanCompanyName}
+                            {/* 6. Company Name (Strict Single Line, Max 10 Characters + ...) */}
+                            <td
+                              style={{ padding: '0.55rem 0.6rem', fontWeight: '700', color: '#0f172a', width: '125px', maxWidth: '125px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                              title={compMaster.companyName !== '—' ? compMaster.companyName : bill.cleanCompanyName}
+                            >
+                              {(() => {
+                                const nm = String(compMaster.companyName !== '—' ? compMaster.companyName : (bill.cleanCompanyName || '-')).trim();
+                                return nm.length > 10 ? nm.substring(0, 10) + '...' : nm;
+                              })()}
                             </td>
 
                             {/* GST Number (Company Master) */}
@@ -12267,7 +12362,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           {compMaster.companyCode}
                         </span>
                       </td>
-                      <td style={{ padding: '0.75rem', maxWidth: '160px' }} title={cName}>{cName?.length > 25 ? cName.substring(0, 25) + '...' : cName}</td>
+                      <td
+                        style={{ padding: '0.55rem 0.6rem', width: '125px', maxWidth: '125px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: '700', color: '#0f172a' }}
+                        title={cName}
+                      >
+                        {cName && String(cName).trim().length > 10 ? String(cName).trim().substring(0, 10) + '...' : (cName || '-')}
+                      </td>
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontFamily: 'monospace', fontWeight: '700', fontSize: '0.8rem', color: '#0f766e' }}>
                         {compMaster.gstNumber}
                       </td>

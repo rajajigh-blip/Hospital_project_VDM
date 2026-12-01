@@ -199,7 +199,8 @@ export default function CompanyWiseBillReportModal({
   allBills = [],
   receivedBills = [],
   processingBills = [],
-  completedBills = []
+  completedBills = [],
+  compactLabels = false
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [reportType, setReportType] = useState(
@@ -607,8 +608,8 @@ export default function CompanyWiseBillReportModal({
         style={{
           display: 'inline-flex',
           alignItems: 'center',
-          gap: '0.45rem',
-          flexWrap: 'wrap'
+          gap: compactLabels ? '0.32rem' : '0.45rem',
+          flexWrap: compactLabels ? 'nowrap' : 'wrap'
         }}
       >
         <button
@@ -620,18 +621,19 @@ export default function CompanyWiseBillReportModal({
             color: '#ffffff',
             border: '1px solid #1e40af',
             borderRadius: '6px',
-            padding: '0.38rem 0.75rem',
+            padding: compactLabels ? '0.32rem 0.62rem' : '0.38rem 0.75rem',
             fontSize: '0.78rem',
             fontWeight: 800,
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '0.35rem',
+            gap: '0.3rem',
+            whiteSpace: 'nowrap',
             boxShadow: '0 1px 3px rgba(30, 58, 138, 0.2)'
           }}
         >
           <Eye size={14} />
-          <span>View Report</span>
+          <span>{compactLabels ? 'View' : 'View Report'}</span>
         </button>
 
         <button
@@ -643,18 +645,19 @@ export default function CompanyWiseBillReportModal({
             color: '#ffffff',
             border: '1px solid #b91c1c',
             borderRadius: '6px',
-            padding: '0.38rem 0.75rem',
+            padding: compactLabels ? '0.32rem 0.62rem' : '0.38rem 0.75rem',
             fontSize: '0.78rem',
             fontWeight: 800,
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '0.35rem',
+            gap: '0.3rem',
+            whiteSpace: 'nowrap',
             boxShadow: '0 1px 3px rgba(220, 38, 38, 0.2)'
           }}
         >
           <FileText size={14} />
-          <span>Download PDF</span>
+          <span>{compactLabels ? 'PDF' : 'Download PDF'}</span>
         </button>
 
         <button
@@ -666,18 +669,19 @@ export default function CompanyWiseBillReportModal({
             color: '#ffffff',
             border: '1px solid #15803d',
             borderRadius: '6px',
-            padding: '0.38rem 0.75rem',
+            padding: compactLabels ? '0.32rem 0.62rem' : '0.38rem 0.75rem',
             fontSize: '0.78rem',
             fontWeight: 800,
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '0.35rem',
+            gap: '0.3rem',
+            whiteSpace: 'nowrap',
             boxShadow: '0 1px 3px rgba(22, 163, 74, 0.2)'
           }}
         >
           <FileSpreadsheet size={14} />
-          <span>Download Excel</span>
+          <span>{compactLabels ? 'Excel' : 'Download Excel'}</span>
         </button>
 
         <button
@@ -689,18 +693,19 @@ export default function CompanyWiseBillReportModal({
             color: '#ffffff',
             border: '1px solid #6d28d9',
             borderRadius: '6px',
-            padding: '0.38rem 0.75rem',
+            padding: compactLabels ? '0.32rem 0.62rem' : '0.38rem 0.75rem',
             fontSize: '0.78rem',
             fontWeight: 800,
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '0.35rem',
+            gap: '0.3rem',
+            whiteSpace: 'nowrap',
             boxShadow: '0 1px 3px rgba(124, 58, 237, 0.2)'
           }}
         >
           <Download size={14} />
-          <span>Download Abstract</span>
+          <span>{compactLabels ? 'Abstract' : 'Download Abstract'}</span>
         </button>
       </div>
 
