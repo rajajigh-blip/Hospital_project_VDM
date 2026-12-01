@@ -6344,7 +6344,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <th>Invoice Date</th>
                         <th>Invoice Amount (₹)</th>
                         <th>Running Total (₹)</th>
-                        <th style={{ textAlign: 'center', width: '130px' }}>Actions</th>
+                        <th style={{ textAlign: 'center', width: '160px' }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -6418,6 +6418,28 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </td>
                               <td onClick={e => e.stopPropagation()} style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '0.4rem 0.5rem' }}>
                                 <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center', justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenEditModal(e, b)}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.25rem',
+                                      padding: '0.35rem 0.6rem',
+                                      backgroundColor: '#eef2ff',
+                                      color: '#4338ca',
+                                      border: '1px solid #c7d2fe',
+                                      borderRadius: '0.375rem',
+                                      fontSize: '0.75rem',
+                                      fontWeight: '800',
+                                      cursor: 'pointer',
+                                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                                    }}
+                                    title="Edit Bill"
+                                  >
+                                    <Edit2 size={13} />
+                                    Edit
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={(e) => handleDeleteSingleBill(e, b)}
