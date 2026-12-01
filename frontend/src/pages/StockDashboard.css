@@ -30,19 +30,42 @@
 }
 
 .stock-topbar {
-  display: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.36rem 3.1rem 0.36rem 0.6rem;
+  background-color: #ffffff;
+  border-bottom: 1px solid #cbd5e1;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.stock-topbar .topbar-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #0f294a;
+  white-space: nowrap;
+}
+
+.stock-topbar button {
+  padding: 0.32rem 0.65rem !important;
+  font-size: 0.78rem !important;
+  line-height: 1.2;
 }
 
 .stock-content-area {
   flex: 1;
   overflow-y: auto;
-  padding: 1rem 1.25rem;
+  padding: 0.4rem 0.55rem;
   width: 100%;
   max-width: 100%;
+  box-sizing: border-box;
 }
 
 .stock-page-header {
-  margin-bottom: 1rem;
+  margin-bottom: 0.4rem;
 }
 
 .bills-grid {

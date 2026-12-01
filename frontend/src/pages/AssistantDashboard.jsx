@@ -8741,14 +8741,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         <div className="stock-content-area">
           {activeTab !== 'master_table' && (
             <>
+          {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
           <div className="stock-page-header">
             <h1>{dashInfo.dashboardTitle}</h1>
-            {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
-              <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                Manage all bills and their workflow status
-              </p>
-            )}
+            <p style={{ color: '#64748b', fontSize: '0.85rem', marginTop: '0.15rem' }}>
+              Manage all bills and their workflow status
+            </p>
           </div>
+          )}
 
           {/* JAO DASHBOARD 3-TIER LIVE CARDS SYSTEM */}
           {['JAO', 'JAO_APPROVER'].includes(assistantType) ? (
@@ -9204,74 +9204,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           ) : (
             <>
-            {/* 6-Step Workflow Banner for CMCHIS & B1 Dashboards */}
-            {(['A4', 'B4', 'CMCHIS', 'A1', 'B1', 'ASSISTANT_1', 'ASSISTANT1', 'ASST', 'ASSISTANT'].includes(String(assistantType || '').toUpperCase()) || isB1Dashboard) && (
-              <div style={{
-                backgroundColor: '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '0.85rem',
-                padding: '0.6rem 0.9rem',
-                marginBottom: '0.9rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '0.4rem',
-                boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)'
-              }}>
-                {[
-                  { step: '1. Entry Billing Bills (Upload)', status: 'Completed', color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },
-                  { step: isB1Dashboard ? '2. B1 (Assistant-1)' : '2. CMCHIS (Assistant-4)', status: 'Completed', color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },
-                  { step: '3. Final Batch / Sign (Batch)', status: activeCompletedBatch ? 'Completed' : 'Completed', color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },
-                  { step: '4. Proceeding & Letter / Forward', status: 'Completed', color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },
-                  { step: '5. Pushback / Return to Origin', status: 'In Process', color: '#1d4ed8', bg: '#fefce8', border: '#fde047' },
-                  { step: '6. Completed / Paid (Closed)', status: paidBills.length > 0 ? 'Completed' : 'Pending', color: paidBills.length > 0 ? '#16a34a' : '#475569', bg: paidBills.length > 0 ? '#f0fdf4' : '#f1f5f9', border: '#cbd5e1' }
-                ].map((stObj, idx, arr) => (
-                  <React.Fragment key={stObj.step}>
-                    <div style={{
-                      flex: '1 1 140px',
-                      backgroundColor: stObj.bg,
-                      border: `1.5px solid ${stObj.border}`,
-                      borderRadius: '0.65rem',
-                      padding: '0.38rem 0.65rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      textAlign: 'center'
-                    }}>
-                      <div style={{ fontSize: '0.77rem', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                        {stObj.step}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', fontWeight: '800', color: stObj.color, marginTop: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                        <span>{stObj.status === 'Completed' ? '✓' : stObj.status === 'In Process' ? '🕒' : '⏳'}</span>
-                        <span>{stObj.status}</span>
-                      </div>
-                    </div>
-                    {idx < arr.length - 1 && (
-                      <ChevronRight size={16} color="#64748b" style={{ flexShrink: 0 }} />
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
-            {/* Stats bar for other roles */}
-            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+            {/* Compact Full-Width KPI & Batch Module Bar (B1 & CMCHIS) */}
+            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.55rem', flexWrap: 'wrap', alignItems: 'stretch', width: '100%' }}>
               {/* Pending Bills */}
               <div 
                 onClick={() => setActiveTab('pending')}
                 style={{ 
                   backgroundColor: '#fefce8', 
-                  borderRadius: '0.6rem', 
-                  padding: '0.75rem 1.25rem', 
+                  borderRadius: '0.55rem', 
+                  padding: '0.48rem 0.9rem', 
                   display: 'flex', 
                   alignItems: 'center', 
-                  gap: '0.75rem', 
-                  border: activeTab === 'pending' ? '2.5px solid #ca8a04' : '1.5px solid #fef08a', 
+                  gap: '0.6rem', 
+                  border: activeTab === 'pending' ? '2px solid #ca8a04' : '1.5px solid #fef08a', 
                   cursor: 'pointer',
                   transition: 'all 0.2s',
-                  boxShadow: activeTab === 'pending' ? '0 4px 12px rgba(202, 138, 4, 0.15)' : 'none',
-                  transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
+                  boxShadow: activeTab === 'pending' ? '0 3px 10px rgba(202, 138, 4, 0.14)' : 'none',
+                  flex: '0 1 auto'
                 }}
               >
                 <style>{`
