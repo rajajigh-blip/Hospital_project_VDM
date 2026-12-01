@@ -6,7 +6,8 @@ import CompanyMasterView from './CompanyMasterView';
 import CentralMasterTableView from '../components/CentralMasterTableView';
 import DbMaster521View from '../components/DbMaster521View';
 import B1DbMasterView from '../components/B1DbMasterView';
-import { autoSaveToDbMaster, markForwardedInDbMaster, deleteFromDbMaster, updateInDbMaster } from '../utils/dbMasterStore';
+import DbMasterDuplicateModal from '../components/DbMasterDuplicateModal';
+import { autoSaveToDbMaster, markForwardedInDbMaster, deleteFromDbMaster, updateInDbMaster, findDuplicateInDbMaster } from '../utils/dbMasterStore';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
@@ -487,6 +488,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   // Auto-hide Company Details summary card when cursor enters Invoice Date / No / Amount
   const [hideCompanyDetailsCard, setHideCompanyDetailsCard] = useState(false);
   const [dbMasterHeaderStats, setDbMasterHeaderStats] = useState({ totalCount: 521, filteredCount: 521, totalAmount: 0 });
+  const [dbMasterDupModalMatch, setDbMasterDupModalMatch] = useState(null);
 
   // Edit Option Toggle (Default OFF: Only 1-5 shown)
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
@@ -2201,6 +2203,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         invoiceNoInputRef.current?.focus();
         return;
       }
+      // STEP 1: Check DB MASTER — Auto Save Registry FIRST
+      const dbmDup = findDuplicateInDbMaster({
+        companyCode: formData.companyCode,
+        companyName: formData.companyName,
+        invoiceNo: formData.invoiceNo
+      });
+      if (dbmDup) {
+        setDbMasterDupModalMatch(dbmDup);
+        return;
+      }
       setError('');
       checkInvoiceDuplicate(formData.invoiceNo, formData.companyName);
       amountInputRef.current?.focus();
@@ -2659,6 +2671,24 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
+    // STEP 1: Check DB MASTER — Auto Save Registry FIRST before any network/SQL Save
+    const dbmDupBeforeSave = findDuplicateInDbMaster({
+      companyCode: selectedMasterCode,
+      companyName: matchedMasterComp?.name || formData.companyName,
+      invoiceNo: normalizedInvNo
+    });
+    if (dbmDupBeforeSave) {
+      setDbMasterDupModalMatch(dbmDupBeforeSave);
+      setDuplicateInvoiceDetails({
+        invoiceNo: dbmDupBeforeSave.invoiceNo,
+        billRegisterNo: dbmDupBeforeSave.billRegisterNo,
+        companyCode: dbmDupBeforeSave.companyCode || selectedMasterCode,
+        companyName: dbmDupBeforeSave.companyName,
+        currentStatus: dbmDupBeforeSave.status
+      });
+      return;
+    }
+
     // Acquire synchronous lock & disable Save button immediately BEFORE any async call
     isSavingBillRef.current = true;
     setIsSubmitting(true);
@@ -2724,9 +2754,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       if (sqlJson && sqlJson.duplicateBlocked && sqlJson.duplicateMatch) {
         const m = sqlJson.duplicateMatch;
-        setError(
-          `நகல் Invoice Number தடுக்கப்பட்டது! Invoice எண் "${m.invoiceNo}" ஏற்கனவே ${m.locationLabel} பட்டியலில் (Bill Register No: ${m.billRegisterNo}) உள்ளது.`
-        );
+        setDbMasterDupModalMatch({
+          invoiceNo: m.invoiceNo || normalizedInvNo,
+          billRegisterNo: m.billRegisterNo || '—',
+          assistantSection: m.dashboard || m.locationLabel || 'Pending',
+          status: m.tableStatus || 'Pending',
+          companyCode: selectedMasterCode,
+          companyName: canonicalCompName
+        });
         setDuplicateInvoiceDetails({
           invoiceNo: m.invoiceNo,
           billRegisterNo: m.billRegisterNo,
@@ -2734,7 +2769,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           companyName: canonicalCompName,
           currentStatus: m.tableStatus || 'Pending'
         });
-        invoiceNoInputRef.current?.focus();
         return;
       }
 
@@ -6845,6 +6879,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               }
             }, 30);
           }
+        }}
+      />
+
+      {/* DB MASTER First-Checked Duplicate Warning Modal */}
+      <DbMasterDuplicateModal
+        isOpen={Boolean(dbMasterDupModalMatch)}
+        match={dbMasterDupModalMatch}
+        onClose={() => {
+          setDbMasterDupModalMatch(null);
+          setTimeout(() => {
+            if (invoiceNoInputRef.current) {
+              invoiceNoInputRef.current.focus();
+              invoiceNoInputRef.current.select();
+            }
+          }, 30);
         }}
       />
 

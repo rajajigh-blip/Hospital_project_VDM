@@ -200,6 +200,45 @@ export const deleteFromDbMaster = (deletedBills = []) => {
 };
 
 /**
+ * FIRST-STEP Duplicate Check directly against DB MASTER — Auto Save Registry
+ * Checks Same Company (Company Code or Company Name) + Same Invoice Number (normalized)
+ */
+export const findDuplicateInDbMaster = ({ companyCode = '', companyName = '', companyNameAndAddress = '', invoiceNo = '' } = {}) => {
+  const targetInv = normInv(invoiceNo);
+  if (!targetInv) return null;
+  const targetCode = String(companyCode || '').trim().toUpperCase().replace(/^(COMP-|C)0*(\d+)$/, 'C$2');
+  const targetComp = normComp(companyName || companyNameAndAddress);
+
+  const current = getDbMasterRecords();
+  for (const row of current) {
+    if (!row) continue;
+    const rowInv = normInv(row.invoiceNo);
+    if (!rowInv || rowInv !== targetInv) continue;
+
+    const rowCode = String(row.companyCode || '').trim().toUpperCase().replace(/^(COMP-|C)0*(\d+)$/, 'C$2');
+    const rowComp = normComp(row.companyName);
+    const sameCompany =
+      (targetCode && rowCode && targetCode === rowCode) ||
+      (targetComp && rowComp && targetComp === rowComp);
+
+    if (sameCompany) {
+      return {
+        invoiceNo: String(row.invoiceNo || invoiceNo).trim(),
+        billRegisterNo: String(row.billRegisterNo || '—').trim(),
+        assistantSection: String(row.assistantSection || 'Pending').trim(),
+        status: String(row.status || 'Pending').trim(),
+        companyName: String(row.companyName || '').trim(),
+        companyCode: String(row.companyCode || '').trim(),
+        invoiceDate: String(row.invoiceDate || '').trim(),
+        invoiceAmount: Number(row.invoiceAmount) || 0,
+        source: 'DB_MASTER',
+      };
+    }
+  }
+  return null;
+};
+
+/**
  * Edit Sync: Update an existing Bill in DB MASTER in-place (NEVER creates duplicates or changes total count)
  * Recalculates Running Total and notifies all open views/tabs immediately.
  */
