@@ -5684,6 +5684,7 @@ export default async function handler(req, res) {
           designation VARCHAR(255) DEFAULT '',
           department_or_ward VARCHAR(255) NOT NULL,
           register_name VARCHAR(500) NOT NULL,
+          total_pages INTEGER DEFAULT 0,
           received_date VARCHAR(32) DEFAULT '',
           period_from VARCHAR(32) DEFAULT '',
           period_to VARCHAR(32) DEFAULT '',
@@ -5695,11 +5696,15 @@ export default async function handler(req, res) {
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         );`
       );
+      await safeExec(
+        db,
+        `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS total_pages INTEGER DEFAULT 0;`
+      );
 
       if (req.method === 'GET') {
         const format = String(req.query.format || '').toLowerCase();
         const result = await db.query(
-          `SELECT * FROM record_room_register_inventory ORDER BY id DESC`
+          `SELECT * FROM record_room_register_inventory ORDER BY id ASC`
         );
         const rows = (result.rows || []).map((r) => ({
           id: Number(r.id),
@@ -5711,6 +5716,7 @@ export default async function handler(req, res) {
           department: r.department_or_ward || '',
           departmentOrWard: r.department_or_ward || '',
           registerName: r.register_name || '',
+          totalPages: Number(r.total_pages) || 0,
           receivedDate: r.received_date || '',
           periodFrom: r.period_from || '',
           periodTo: r.period_to || '',
@@ -5737,6 +5743,7 @@ export default async function handler(req, res) {
             `  designation VARCHAR(255) DEFAULT '',`,
             `  department_or_ward VARCHAR(255) NOT NULL,`,
             `  register_name VARCHAR(500) NOT NULL,`,
+            `  total_pages INTEGER DEFAULT 0,`,
             `  received_date VARCHAR(32) DEFAULT '',`,
             `  period_from VARCHAR(32) DEFAULT '',`,
             `  period_to VARCHAR(32) DEFAULT '',`,
@@ -5750,7 +5757,7 @@ export default async function handler(req, res) {
           ];
           rows.forEach((r) => {
             lines.push(
-              `INSERT INTO record_room_register_inventory (ref_no, record_type, employee_name, designation, department_or_ward, register_name, received_date, period_from, period_to, rack_no, shelf_no, retention_period, source) VALUES (${esc(r.refNo)}, ${esc(r.recordType)}, ${esc(r.employeeName)}, ${esc(r.designation)}, ${esc(r.departmentOrWard)}, ${esc(r.registerName)}, ${esc(r.receivedDate)}, ${esc(r.periodFrom)}, ${esc(r.periodTo)}, ${esc(r.rackNo)}, ${esc(r.shelfNo)}, ${esc(r.retentionPeriod)}, ${esc(r.source)});`
+              `INSERT INTO record_room_register_inventory (ref_no, record_type, employee_name, designation, department_or_ward, register_name, total_pages, received_date, period_from, period_to, rack_no, shelf_no, retention_period, source) VALUES (${esc(r.refNo)}, ${esc(r.recordType)}, ${esc(r.employeeName)}, ${esc(r.designation)}, ${esc(r.departmentOrWard)}, ${esc(r.registerName)}, ${Number(r.totalPages) || 0}, ${esc(r.receivedDate)}, ${esc(r.periodFrom)}, ${esc(r.periodTo)}, ${esc(r.rackNo)}, ${esc(r.shelfNo)}, ${esc(r.retentionPeriod)}, ${esc(r.source)});`
             );
           });
           res.setHeader('Content-Type', 'application/sql; charset=utf-8');
@@ -5768,6 +5775,8 @@ export default async function handler(req, res) {
         const designation = String(body.designation || '').trim();
         const departmentOrWard = String(body.departmentOrWard || body.department || '').trim();
         const registerName = String(body.registerName || '').trim();
+        const totalPagesRaw = Number(body.totalPages);
+        const totalPages = Number.isInteger(totalPagesRaw) && totalPagesRaw >= 1 ? totalPagesRaw : 0;
         const receivedDate = String(body.receivedDate || new Date().toISOString().slice(0, 10)).trim();
         const periodFrom = String(body.periodFrom || '').trim();
         const periodTo = String(body.periodTo || '').trim();
@@ -5778,6 +5787,9 @@ export default async function handler(req, res) {
 
         if (!employeeName || !departmentOrWard || !registerName) {
           return res.status(400).json({ success: false, error: 'Employee Name, Department/Ward, and Register Name are required.' });
+        }
+        if (body.totalPages !== undefined && totalPages < 1) {
+          return res.status(400).json({ success: false, error: 'Total Pages must be a whole number of at least 1.' });
         }
 
         // Auto-generate sequential Ref No if not provided
@@ -5791,10 +5803,10 @@ export default async function handler(req, res) {
 
         const ins = await db.query(
           `INSERT INTO record_room_register_inventory
-            (ref_no, record_type, employee_name, designation, department_or_ward, register_name, received_date, period_from, period_to, rack_no, shelf_no, retention_period, source, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW(),NOW())
+            (ref_no, record_type, employee_name, designation, department_or_ward, register_name, total_pages, received_date, period_from, period_to, rack_no, shelf_no, retention_period, source, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NOW(),NOW())
            RETURNING *`,
-          [refNo, recordType, employeeName, designation, departmentOrWard, registerName, receivedDate, periodFrom, periodTo, rackNo, shelfNo, retentionPeriod, source]
+          [refNo, recordType, employeeName, designation, departmentOrWard, registerName, totalPages, receivedDate, periodFrom, periodTo, rackNo, shelfNo, retentionPeriod, source]
         );
         const r = ins.rows[0];
         return res.status(200).json({
@@ -5809,6 +5821,7 @@ export default async function handler(req, res) {
             department: r.department_or_ward,
             departmentOrWard: r.department_or_ward,
             registerName: r.register_name,
+            totalPages: Number(r.total_pages) || 0,
             receivedDate: r.received_date,
             periodFrom: r.period_from,
             periodTo: r.period_to,
@@ -5825,6 +5838,7 @@ export default async function handler(req, res) {
         const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
         const id = Number(body.id || req.query.id);
         if (!id) return res.status(400).json({ success: false, error: 'Record ID is required.' });
+        const tpVal = body.totalPages !== undefined && body.totalPages !== '' ? Math.max(0, parseInt(body.totalPages, 10) || 0) : null;
         const upd = await db.query(
           `UPDATE record_room_register_inventory
            SET ref_no = COALESCE(NULLIF($2, ''), ref_no),
@@ -5833,12 +5847,13 @@ export default async function handler(req, res) {
                designation = $5,
                department_or_ward = COALESCE(NULLIF($6, ''), department_or_ward),
                register_name = COALESCE(NULLIF($7, ''), register_name),
-               received_date = $8,
-               period_from = $9,
-               period_to = $10,
-               rack_no = $11,
-               shelf_no = $12,
-               retention_period = COALESCE(NULLIF($13, ''), retention_period),
+               total_pages = COALESCE($8, total_pages),
+               received_date = $9,
+               period_from = $10,
+               period_to = $11,
+               rack_no = $12,
+               shelf_no = $13,
+               retention_period = COALESCE(NULLIF($14, ''), retention_period),
                updated_at = NOW()
            WHERE id = $1
            RETURNING *`,
@@ -5850,6 +5865,7 @@ export default async function handler(req, res) {
             String(body.designation || '').trim(),
             String(body.departmentOrWard || body.department || '').trim(),
             String(body.registerName || '').trim(),
+            tpVal,
             String(body.receivedDate || '').trim(),
             String(body.periodFrom || '').trim(),
             String(body.periodTo || '').trim(),

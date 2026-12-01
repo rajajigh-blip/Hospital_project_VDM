@@ -12,7 +12,10 @@ import tnLogo from '../../asserts/tn_logo.jpg';
 
 const DEPARTMENTS_LIST = [
   'Administration',
+  'Accounts',
   'Accounts / Billing',
+  'Stores',
+  'Stores / Central Store',
   'CMCHIS',
   'Laboratory',
   'Pharmacy',
@@ -20,7 +23,6 @@ const DEPARTMENTS_LIST = [
   'Medical Records (MRD)',
   'Casualty / Emergency',
   'Operation Theatre (OT)',
-  'Stores / Central Store',
   'Radiology / X-Ray',
   'Blood Bank',
   'OPD / IPD',
@@ -32,6 +34,11 @@ const DEPARTMENTS_LIST = [
 ];
 
 const WARDS_LIST = [
+  'M1 Ward',
+  'M2 Ward',
+  'F1 Ward',
+  'F2 Ward',
+  'Labour Ward',
   'Male Medical Ward - 1',
   'Male Medical Ward - 2',
   'Female Medical Ward - 1',
@@ -54,9 +61,11 @@ const DESIGNATIONS_LIST = [
   'Chief Pharmacist',
   'Pharmacist',
   'Nursing Superintendent',
+  'Nursing Officer',
   'Staff Nurse',
   'Office Superintendent',
   'Junior Administrative Officer (JAO)',
+  'Store Keeper',
   'Accountant',
   'Assistant',
   'Junior Assistant',
@@ -95,6 +104,8 @@ const RegisterInventoryInputPage = () => {
   const [designation, setDesignation] = useState('');
   const [departmentOrWard, setDepartmentOrWard] = useState(urlDeptParam || '');
   const [registerName, setRegisterName] = useState('');
+  const [totalPages, setTotalPages] = useState('');
+  const [inlineSearch, setInlineSearch] = useState('');
 
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -178,6 +189,7 @@ const RegisterInventoryInputPage = () => {
     setDesignation('');
     if (!urlDeptParam) setDepartmentOrWard('');
     setRegisterName('');
+    setTotalPages('');
   };
 
   const handleSave = async (e) => {
@@ -198,6 +210,11 @@ const RegisterInventoryInputPage = () => {
       showToast('error', 'பதிவேட்டின் பெயர் (Register Name) உள்ளிடவும்.');
       return;
     }
+    const parsedPages = parseInt(String(totalPages || '').trim(), 10);
+    if (!/^\d+$/.test(String(totalPages || '').trim()) || isNaN(parsedPages) || parsedPages < 1) {
+      showToast('error', 'பதிவேட்டின் மொத்த பக்கங்கள் (Total Pages) குறைந்தபட்சம் 1 முழு எண்ணாக உள்ளிடவும்.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -209,6 +226,7 @@ const RegisterInventoryInputPage = () => {
         departmentOrWard: departmentOrWard.trim(),
         department: departmentOrWard.trim(),
         registerName: registerName.trim(),
+        totalPages: parsedPages,
         receivedDate: new Date().toISOString().slice(0, 10),
         retentionPeriod: '5 Years',
         source: 'REGISTER_INPUT'
@@ -223,13 +241,14 @@ const RegisterInventoryInputPage = () => {
       if (res.ok) {
         const data = await res.json();
         const savedRec = data.record || { id: Date.now(), refNo: `RR/${new Date().getFullYear()}/${String(records.length + 1).padStart(4, '0')}`, ...payload };
-        const updated = [savedRec, ...records];
+        const updated = [...records, savedRec];
         setRecords(updated);
         localStorage.setItem(LOCAL_MIRROR_KEY, JSON.stringify(updated));
-        showToast('success', `வெற்றிகரமாக Master Database-ல் சேமிக்கப்பட்டது! (${savedRec.refNo})`);
+        showToast('success', `வெற்றிகரமாக Master Database-ல் சேமிக்கப்பட்டது! (${savedRec.refNo} • ${parsedPages} Pages)`);
         handleClear();
       } else {
-        showToast('error', 'Master Database-ல் சேமிப்பதில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
+        const errData = await res.json().catch(() => ({}));
+        showToast('error', errData.error || 'Master Database-ல் சேமிப்பதில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
       }
     } catch {
       showToast('error', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
@@ -237,6 +256,16 @@ const RegisterInventoryInputPage = () => {
       setSaving(false);
     }
   };
+
+  // Inline List / Report Filter (Below Input Form)
+  const filteredInlineRecords = useMemo(() => {
+    const q = inlineSearch.trim().toLowerCase();
+    if (!q) return records;
+    return records.filter((r) => {
+      const hay = `${r.refNo} ${r.employeeName || r.submittedBy} ${r.designation} ${r.departmentOrWard || r.department} ${r.registerName} ${r.totalPages || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [records, inlineSearch]);
 
   // Filtered Reports
   const filteredReports = useMemo(() => {
@@ -257,19 +286,21 @@ const RegisterInventoryInputPage = () => {
   }, [records]);
 
   // Exports
-  const handleDownloadExcel = () => {
-    if (filteredReports.length === 0) {
+  const handleDownloadExcel = (sourceList = null) => {
+    const list = Array.isArray(sourceList) ? sourceList : filteredReports;
+    if (list.length === 0) {
       showToast('error', 'பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
       return;
     }
-    const rows = filteredReports.map((r, i) => ({
-      'Sl. No.': i + 1,
-      'Ref. No.': r.refNo || '',
-      'Record Type': r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
-      'Department / Ward': r.departmentOrWard || r.department || '',
-      'Register Name': r.registerName || '',
+    const rows = list.map((r, i) => ({
+      'S.No': i + 1,
       'Employee Name': r.employeeName || r.submittedBy || '',
       'Designation': r.designation || '',
+      'Department / Ward': r.departmentOrWard || r.department || '',
+      'Register Name': r.registerName || '',
+      'Total Pages': Number(r.totalPages) || 0,
+      'Ref. No.': r.refNo || '',
+      'Record Type': r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
       'Date': formatDateDMY(r.receivedDate || r.createdAt)
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -278,8 +309,9 @@ const RegisterInventoryInputPage = () => {
     XLSX.writeFile(wb, `GHVDM_Register_Inventory_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
-  const handleDownloadPDF = () => {
-    if (filteredReports.length === 0) {
+  const handleDownloadPDF = (sourceList = null) => {
+    const list = Array.isArray(sourceList) ? sourceList : filteredReports;
+    if (list.length === 0) {
       showToast('error', 'பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
       return;
     }
@@ -291,19 +323,19 @@ const RegisterInventoryInputPage = () => {
     doc.text('Register Inventory - Master Database Report', 148.5, 19, { align: 'center' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.text(`Generated Date: ${formatDateDMY(new Date().toISOString().slice(0, 10))} | Total Entries: ${filteredReports.length}`, 148.5, 24.5, { align: 'center' });
+    doc.text(`Generated Date: ${formatDateDMY(new Date().toISOString().slice(0, 10))} | Total Entries: ${list.length}`, 148.5, 24.5, { align: 'center' });
 
     autoTable(doc, {
       startY: 28,
-      head: [['Sl.', 'Ref. No.', 'Type', 'Department / Ward', 'Register Name', 'Employee Name', 'Designation', 'Date']],
-      body: filteredReports.map((r, i) => [
+      head: [['S.No', 'Employee Name', 'Designation', 'Department / Ward', 'Register Name', 'Total Pages', 'Ref. No.', 'Date']],
+      body: list.map((r, i) => [
         i + 1,
-        r.refNo || '',
-        r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
-        r.departmentOrWard || r.department || '',
-        r.registerName || '',
         r.employeeName || r.submittedBy || '',
         r.designation || '',
+        r.departmentOrWard || r.department || '',
+        r.registerName || '',
+        Number(r.totalPages) || 0,
+        r.refNo || '',
         formatDateDMY(r.receivedDate || r.createdAt)
       ]),
       styles: { fontSize: 8.5, cellPadding: 2, textColor: [0, 0, 0] },
@@ -711,21 +743,55 @@ const RegisterInventoryInputPage = () => {
                     </div>
                   </div>
 
-                  {/* Row 3: Register Name */}
-                  <div style={{ marginBottom: '1.35rem' }}>
-                    <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
-                      Register Name / பதிவேட்டின் பெயர் <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <div style={{ position: 'relative' }}>
-                      <BookOpen size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
-                      <input
-                        type="text"
-                        value={registerName}
-                        onChange={(e) => setRegisterName(e.target.value)}
-                        placeholder="Enter Register Name..."
-                        style={{ ...inputStyle, paddingLeft: '2.4rem' }}
-                        required
-                      />
+                  {/* Row 3: Register Name & Total Pages (Mandatory Whole Number >= 1) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem', marginBottom: '1.2rem', alignItems: 'start' }}>
+                    <div>
+                      <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
+                        Register Name / பதிவேட்டின் பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                      </label>
+                      <div style={{ position: 'relative' }}>
+                        <BookOpen size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
+                        <input
+                          type="text"
+                          value={registerName}
+                          onChange={(e) => setRegisterName(e.target.value)}
+                          placeholder="Enter Register Name..."
+                          style={{ ...inputStyle, paddingLeft: '2.4rem' }}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontWeight: 800, fontSize: '0.9rem', color: '#071b44', marginBottom: '0.35rem' }}>
+                        Total Pages / பதிவேட்டின் மொத்த பக்கங்கள் <span style={{ color: '#dc2626' }}>*</span>
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <div style={{ position: 'relative', flex: '1 1 140px' }}>
+                          <BookOpen size={18} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            inputMode="numeric"
+                            value={totalPages}
+                            onChange={(e) => {
+                              const digitsOnly = String(e.target.value || '').replace(/[^0-9]/g, '');
+                              setTotalPages(digitsOnly);
+                            }}
+                            onKeyDown={(e) => {
+                              if (['.', ',', '-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                            }}
+                            placeholder="e.g. 500"
+                            style={{ ...inputStyle, paddingLeft: '2.4rem', fontWeight: 900 }}
+                            required
+                          />
+                        </div>
+                        <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#1e3a8a', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.45rem', padding: '0.35rem 0.6rem', lineHeight: 1.35 }}>
+                          <div>• முழு எண் மட்டும் (Whole Number Only)</div>
+                          <div>• குறைந்தபட்சம் 1 பக்கம் (Minimum 1 Page)</div>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -777,6 +843,88 @@ const RegisterInventoryInputPage = () => {
                     </button>
                   </div>
                 </form>
+              </section>
+
+              {/* REGISTER INVENTORY – LIST / REPORT (BELOW INPUT FORM) */}
+              <section
+                style={{
+                  backgroundColor: '#ffffff',
+                  borderRadius: '0.95rem',
+                  border: '2px solid #93c5fd',
+                  overflow: 'hidden',
+                  boxShadow: '0 6px 20px rgba(15, 23, 42, 0.06)'
+                }}
+              >
+                <div style={{ padding: '0.8rem 1.15rem', borderBottom: '1.5px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <div style={{ width: '34px', height: '34px', borderRadius: '0.5rem', backgroundColor: '#1e3a8a', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <BarChart3 size={18} />
+                    </div>
+                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#071b44' }}>
+                      Register Inventory – List / Report / பதிவேடு பட்டியல் ({filteredInlineRecords.length})
+                    </h3>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', flex: '1 1 320px', justifyContent: 'flex-end' }}>
+                    <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: '340px' }}>
+                      <Search size={15} style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                      <input
+                        type="text"
+                        value={inlineSearch}
+                        onChange={(e) => setInlineSearch(e.target.value)}
+                        placeholder="Search by Employee / Register / Department..."
+                        style={{ ...inputStyle, padding: '0.42rem 0.7rem 0.42rem 2.1rem', fontSize: '0.84rem' }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadExcel(filteredInlineRecords)}
+                      style={{ padding: '0.45rem 0.9rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}
+                    >
+                      <FileSpreadsheet size={15} /> Excel Download
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPDF(filteredInlineRecords)}
+                      style={{ padding: '0.45rem 0.9rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}
+                    >
+                      <FileDown size={15} /> PDF Download
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#153263', color: '#ffffff' }}>
+                        <th style={{ padding: '0.6rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', width: '64px' }}>S.No</th>
+                        <th style={{ padding: '0.6rem 0.75rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Employee Name</th>
+                        <th style={{ padding: '0.6rem 0.75rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Designation</th>
+                        <th style={{ padding: '0.6rem 0.75rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Department / Ward</th>
+                        <th style={{ padding: '0.6rem 0.75rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Register Name</th>
+                        <th style={{ padding: '0.6rem 0.75rem', border: '1px solid #cbd5e1', textAlign: 'center', width: '130px' }}>Total Pages</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {loading ? (
+                        <tr><td colSpan={6} style={{ padding: '1.4rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
+                      ) : filteredInlineRecords.length === 0 ? (
+                        <tr><td colSpan={6} style={{ padding: '1.4rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                      ) : (
+                        filteredInlineRecords.map((r, i) => (
+                          <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '0.52rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: '#0f172a' }}>{i + 1}</td>
+                            <td style={{ padding: '0.52rem 0.75rem', border: '1px solid #e2e8f0', fontWeight: 700, color: '#0f172a' }}>{r.employeeName || r.submittedBy || '—'}</td>
+                            <td style={{ padding: '0.52rem 0.75rem', border: '1px solid #e2e8f0', fontWeight: 600, color: '#1e293b' }}>{r.designation || '—'}</td>
+                            <td style={{ padding: '0.52rem 0.75rem', border: '1px solid #e2e8f0', fontWeight: 700, color: '#1e3a8a' }}>{r.departmentOrWard || r.department || '—'}</td>
+                            <td style={{ padding: '0.52rem 0.75rem', border: '1px solid #e2e8f0', fontWeight: 700, color: '#0f172a' }}>{r.registerName || '—'}</td>
+                            <td style={{ padding: '0.52rem 0.75rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#0f172a' }}>{Number(r.totalPages) || 0}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </section>
 
               {/* DEPARTMENT / WARD UNIQUE LINK & QR CODE GENERATOR */}
@@ -840,10 +988,10 @@ const RegisterInventoryInputPage = () => {
                   <button type="button" onClick={fetchMasterRecords} style={{ padding: '0.48rem 0.9rem', borderRadius: '0.45rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                     <RefreshCw size={14} /> Refresh
                   </button>
-                  <button type="button" onClick={handleDownloadPDF} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <button type="button" onClick={() => handleDownloadPDF(filteredReports)} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                     <FileDown size={15} /> PDF
                   </button>
-                  <button type="button" onClick={handleDownloadExcel} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <button type="button" onClick={() => handleDownloadExcel(filteredReports)} style={{ padding: '0.48rem 1rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                     <FileSpreadsheet size={15} /> Excel
                   </button>
                 </div>
@@ -881,6 +1029,7 @@ const RegisterInventoryInputPage = () => {
                       <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Type</th>
                       <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Department / Ward</th>
                       <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Register Name</th>
+                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Total Pages</th>
                       <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Employee Name</th>
                       <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Designation</th>
                       <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Date</th>
@@ -888,9 +1037,9 @@ const RegisterInventoryInputPage = () => {
                   </thead>
                   <tbody>
                     {loading ? (
-                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
+                      <tr><td colSpan={9} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
                     ) : filteredReports.length === 0 ? (
-                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                      <tr><td colSpan={9} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
                     ) : (
                       filteredReports.map((r, i) => (
                         <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
@@ -903,6 +1052,7 @@ const RegisterInventoryInputPage = () => {
                           </td>
                           <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{r.departmentOrWard || r.department}</td>
                           <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{r.registerName}</td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#0f172a' }}>{Number(r.totalPages) || 0}</td>
                           <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 600 }}>{r.employeeName || r.submittedBy}</td>
                           <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0' }}>{r.designation}</td>
                           <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>{formatDateDMY(r.receivedDate || r.createdAt)}</td>
