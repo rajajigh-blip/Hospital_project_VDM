@@ -120,8 +120,6 @@ export default function QuickDeleteModal({
     return () => window.removeEventListener('keydown', onEsc, true);
   }, [isOpen, confirmStage, onClose]);
 
-  if (!isOpen) return null;
-
   const buildFullInvoiceNo = (rawPart) => {
     const clean = String(rawPart || '').trim().replace(/\s+/g, '').replace(/[|/]/g, '-');
     if (!clean) return '';
@@ -129,7 +127,7 @@ export default function QuickDeleteModal({
     return `${selectedYear}-${clean}`;
   };
 
-  // Instant 0ms Live Search Preview as user types Invoice Number
+  // Instant 0ms Live Search Preview as user types Invoice Number (MUST stay above early return!)
   const liveSearchPreview = useMemo(() => {
     const raw = String(invoiceNumberPart || '').trim();
     if (!raw) return { exact: null, suggestions: [] };
@@ -154,6 +152,8 @@ export default function QuickDeleteModal({
     }
     return { exact: exactList[0] || null, exactCount: exactList.length, suggestions: partialList };
   }, [invoiceNumberPart, selectedYear, selectedCompanyKey, liveBills]);
+
+  if (!isOpen) return null;
 
   const executeQuickDelete = async (overrideBill = null) => {
     if (isDeleting || confirmStage) return;
