@@ -11178,13 +11178,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             </td>
 
                             {/* 8. Invoice Number */}
-                            <td style={{ padding: '0.65rem', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                              {bill.invoiceNo || '—'}
+                            <td style={{ padding: '0.55rem 0.65rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <span className="invoice-no">{bill.invoiceNo || '—'}</span>
                             </td>
 
                             {/* 9. Invoice Date */}
-                            <td style={{ padding: '0.65rem', whiteSpace: 'nowrap', color: '#334155', fontWeight: '600' }}>
-                              {bill.invoiceDate || '—'}
+                            <td style={{ padding: '0.55rem 0.65rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <span className="invoice-date">{formatInvoiceDateDisplay(bill.invoiceDate).replace(/-/g, '/')}</span>
                             </td>
 
                             {/* 10. Invoice Amount */}
@@ -12198,8 +12198,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <th style={{ padding: '0.75rem', color: '#3730a3', backgroundColor: '#eef2ff', fontWeight: '700', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>Company Code</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
                     <th style={{ padding: '0.75rem', color: '#0f766e', backgroundColor: '#f0fdfa', fontWeight: '700', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>GST Number</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
+                    <th className="invoice-no-th" style={{ padding: '0.75rem', fontSize: '0.85rem' }}>Invoice No</th>
+                    <th style={{ padding: '0.75rem', color: '#174EA6', backgroundColor: '#DCEEFF', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center' }}>Invoice Date</th>
                     <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
                     <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Running Total (₹)</th>
                     <th style={{ padding: '0.75rem', color: '#9f1239', backgroundColor: '#fff1f2', fontWeight: '600', fontSize: '0.85rem' }}>No. of Days Pending</th>
@@ -12271,8 +12271,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontFamily: 'monospace', fontWeight: '700', fontSize: '0.8rem', color: '#0f766e' }}>
                         {compMaster.gstNumber}
                       </td>
-                      <td style={{ padding: '0.75rem' }}>{bill.invoiceNo}</td>
-                      <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.invoiceDate}</td>
+                      <td style={{ padding: '0.55rem 0.65rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <span className="invoice-no">{bill.invoiceNo || '—'}</span>
+                      </td>
+                      <td style={{ padding: '0.55rem 0.65rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <span className="invoice-date">{formatInvoiceDateDisplay(bill.invoiceDate).replace(/-/g, '/')}</span>
+                      </td>
                       <td style={{ padding: '0.75rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
                         ₹{Math.round(parseFloat(bill.amount) || 0).toLocaleString('en-IN')}
                       </td>

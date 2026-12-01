@@ -313,3 +313,41 @@ button:active::after {
 .jao-dashboard-hide {
   display: none !important;
 }
+
+/* Shared Invoice Number Highlight across Billing Entry, DB MASTER, B1 & CMCHIS */
+.invoice-no {
+  display: inline-block;
+  background-color: #FFF3A6;
+  color: #D32F2F;
+  font-size: 16px;
+  font-weight: 900;
+  text-align: center;
+  padding: 5px 10px;
+  border: 2px solid #FF9800;
+  border-radius: 6px;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+/* Shared Invoice Date Highlight (Distinct Blue, DD/MM/YYYY) */
+.invoice-date {
+  display: inline-block;
+  background-color: #DCEEFF;
+  color: #174EA6;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+  padding: 5px 10px;
+  border: 1px solid #82B6FF;
+  border-radius: 6px;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+/* Highlighted Invoice No Column Header */
+.invoice-no-th {
+  background-color: #1E3A8A !important;
+  color: #FEF08A !important;
+  font-weight: 900 !important;
+  text-align: center !important;
+}

@@ -6528,7 +6528,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Company Code</th>
                         <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Company Name</th>
                         <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>GST Number</th>
-                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Invoice No</th>
+                        <th className="invoice-no-th">Invoice No</th>
                         <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Invoice Date</th>
                         <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Invoice Amount (₹)</th>
                         <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Running Total (₹)</th>
@@ -6593,8 +6593,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <td style={{ fontSize: '0.8rem', fontFamily: 'monospace', fontWeight: '700', color: '#0f766e', whiteSpace: 'nowrap' }}>
                                 {compMaster.gstNumber || '—'}
                               </td>
-                              <td style={{ fontWeight: '500' }}>{b.invoiceNo || '—'}</td>
-                              <td style={{ whiteSpace: 'nowrap' }}>{invDate}</td>
+                              <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                <span className="invoice-no">{b.invoiceNo || '—'}</span>
+                              </td>
+                              <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                <span className="invoice-date">{invDate ? String(invDate).replace(/-/g, '/') : '—'}</span>
+                              </td>
                               <td style={{ fontWeight: '600', color: '#0f172a', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 ₹{(parseFloat(b.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                               </td>
