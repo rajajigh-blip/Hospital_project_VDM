@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useParams } from 'react-router-dom';
 import {
   FileEdit, BarChart3, Database, BookOpen, User, Briefcase,
   Building2, BedDouble, Save, RotateCcw, CheckCircle, AlertTriangle,
-  Copy, QrCode, FileDown, FileSpreadsheet, Search, ExternalLink, RefreshCw
+  Copy, QrCode, FileDown, FileSpreadsheet, Search, ExternalLink, RefreshCw,
+  Smartphone, Monitor, Lock, Unlock, Calendar, Keyboard
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -88,12 +89,47 @@ const formatDateDMY = (val) => {
   return s;
 };
 
+const autoFormatDateInput = (raw) => {
+  const digits = String(raw || '').replace(/[^0-9]/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4)}`;
+};
+
+const isoToDMY = (iso) => {
+  const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+};
+
+const dmyToIso = (dmy) => {
+  const m = String(dmy || '').trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+};
+
+const addOneDayDMY = (dmyStr) => {
+  const m = String(dmyStr || '').trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (!m) return '';
+  const dt = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  if (isNaN(dt.getTime())) return '';
+  dt.setDate(dt.getDate() + 1);
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const yyyy = dt.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+};
+
 const RegisterInventoryInputPage = () => {
   const [searchParams] = useSearchParams();
   const { deptSlug } = useParams();
 
   // Only 3 Tabs: INPUT | REPORTS | DB_FILE
   const [activeTab, setActiveTab] = useState('INPUT');
+
+  // Device Entry Mode: 'MOBILE' | 'COMPUTER' (default auto-detects screen width)
+  const [entryDeviceMode, setEntryDeviceMode] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 820 ? 'MOBILE' : 'COMPUTER'
+  );
+  const [oneTimeLocked, setOneTimeLocked] = useState(false);
 
   // Pre-fill from Department / Ward Link or QR Code URL params
   const urlTypeParam = (searchParams.get('type') || '').toUpperCase();
@@ -104,8 +140,21 @@ const RegisterInventoryInputPage = () => {
   const [designation, setDesignation] = useState('');
   const [departmentOrWard, setDepartmentOrWard] = useState(urlDeptParam || '');
   const [registerName, setRegisterName] = useState('');
+  const [referenceNo, setReferenceNo] = useState('');
+  const [periodFrom, setPeriodFrom] = useState('');
+  const [periodTo, setPeriodTo] = useState('');
+  const [bookSize, setBookSize] = useState('A4 Size Book');
   const [totalPages, setTotalPages] = useState('');
   const [inlineSearch, setInlineSearch] = useState('');
+  const [computerRows, setComputerRows] = useState([
+    { id: 'row_1', fromDate: '', toDate: '', totalPages: '200', bookSize: 'A4 Size Book' }
+  ]);
+  const [centerSuccessModal, setCenterSuccessModal] = useState(null);
+
+  const rowFromRefs = useRef({});
+  const rowToRefs = useRef({});
+  const rowFromPickerRefs = useRef({});
+  const rowToPickerRefs = useRef({});
 
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -185,11 +234,68 @@ const RegisterInventoryInputPage = () => {
   };
 
   const handleClear = () => {
-    setEmployeeName('');
-    setDesignation('');
-    if (!urlDeptParam) setDepartmentOrWard('');
+    if (!oneTimeLocked) {
+      setEmployeeName('');
+      setDesignation('');
+      if (!urlDeptParam) setDepartmentOrWard('');
+    }
     setRegisterName('');
+    setReferenceNo('');
+    setPeriodFrom('');
+    setPeriodTo('');
+    setComputerRows([{ id: `row_${Date.now()}`, fromDate: '', toDate: '', totalPages: '200', bookSize: 'A4 Size Book' }]);
     setTotalPages('');
+  };
+
+  const updateComputerRow = (idx, field, value) => {
+    setComputerRows((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
+    );
+  };
+
+  // Enter on Field 7 (To Date) of a row -> auto-adds next row with From Date = To Date + 1 Day, copies Total Pages & Size from above row, and focuses next To Date!
+  const handleComputerRowToDateEnter = (idx) => {
+    const row = computerRows[idx];
+    if (!row) return;
+    const f = String(row.fromDate || '').trim();
+    const t = String(row.toDate || '').trim();
+    const dmyRegex = /^\d{2}-\d{2}-\d{4}$/;
+    if (!dmyRegex.test(f)) {
+      showToast('error', `Row ${idx + 1}: From Date-ஐ DD-MM-YYYY வடிவில் உள்ளிடவும்.`);
+      rowFromRefs.current[row.id]?.focus();
+      return;
+    }
+    if (!dmyRegex.test(t)) {
+      showToast('error', `Row ${idx + 1}: To Date-ஐ DD-MM-YYYY வடிவில் உள்ளிடவும்.`);
+      rowToRefs.current[row.id]?.focus();
+      return;
+    }
+    const nextFrom = addOneDayDMY(t);
+    if (idx < computerRows.length - 1) {
+      const nextRow = computerRows[idx + 1];
+      if (!nextRow.fromDate && nextFrom) {
+        updateComputerRow(idx + 1, 'fromDate', nextFrom);
+      }
+      setTimeout(() => {
+        if (nextFrom || nextRow.fromDate) rowToRefs.current[nextRow.id]?.focus();
+        else rowFromRefs.current[nextRow.id]?.focus();
+      }, 20);
+      return;
+    }
+
+    const newId = `row_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newRow = {
+      id: newId,
+      fromDate: nextFrom || '',
+      toDate: '',
+      totalPages: row.totalPages || '200',
+      bookSize: row.bookSize || 'A4 Size Book'
+    };
+    setComputerRows((prev) => [...prev, newRow]);
+    setTimeout(() => {
+      if (nextFrom) rowToRefs.current[newId]?.focus();
+      else rowFromRefs.current[newId]?.focus();
+    }, 30);
   };
 
   const handleSave = async (e) => {
@@ -210,45 +316,125 @@ const RegisterInventoryInputPage = () => {
       showToast('error', 'பதிவேட்டின் பெயர் (Register Name) உள்ளிடவும்.');
       return;
     }
-    const parsedPages = parseInt(String(totalPages || '').trim(), 10);
-    if (!/^\d+$/.test(String(totalPages || '').trim()) || isNaN(parsedPages) || parsedPages < 1) {
-      showToast('error', 'பதிவேட்டின் மொத்த பக்கங்கள் (Total Pages) குறைந்தபட்சம் 1 முழு எண்ணாக உள்ளிடவும்.');
-      return;
+
+    const dmyRegex = /^\d{2}-\d{2}-\d{4}$/;
+    let entriesToSave = [];
+
+    if (entryDeviceMode === 'COMPUTER') {
+      const validRows = computerRows.filter(
+        (r) => String(r.fromDate || '').trim() || String(r.toDate || '').trim()
+      );
+      if (validRows.length === 0) {
+        showToast('error', 'குறைந்தபட்சம் ஒரு From Date & To Date (DD-MM-YYYY) வரிசையாவது உள்ளிடவும்.');
+        return;
+      }
+      for (let i = 0; i < validRows.length; i++) {
+        const r = validRows[i];
+        const tp = parseInt(String(r.totalPages || '').trim(), 10);
+        if (!/^\d+$/.test(String(r.totalPages || '').trim()) || isNaN(tp) || tp < 1) {
+          showToast('error', `Row ${i + 1}: Total Pages குறைந்தபட்சம் 1 முழு எண்ணாக உள்ளிடவும்.`);
+          return;
+        }
+        if (String(r.fromDate || '').trim() && !dmyRegex.test(String(r.fromDate).trim())) {
+          showToast('error', `Row ${i + 1}: From Date DD-MM-YYYY வடிவில் இருக்க வேண்டும்.`);
+          return;
+        }
+        if (String(r.toDate || '').trim() && !dmyRegex.test(String(r.toDate).trim())) {
+          showToast('error', `Row ${i + 1}: To Date DD-MM-YYYY வடிவில் இருக்க வேண்டும்.`);
+          return;
+        }
+        entriesToSave.push({
+          fromDate: String(r.fromDate || '').trim(),
+          toDate: String(r.toDate || '').trim(),
+          totalPages: tp,
+          bookSize: r.bookSize || 'A4 Size Book'
+        });
+      }
+    } else {
+      const parsedPages = parseInt(String(totalPages || '').trim(), 10);
+      if (!/^\d+$/.test(String(totalPages || '').trim()) || isNaN(parsedPages) || parsedPages < 1) {
+        showToast('error', 'பதிவேட்டின் மொத்த பக்கங்கள் (Total Pages) குறைந்தபட்சம் 1 முழு எண்ணாக உள்ளிடவும்.');
+        return;
+      }
+      entriesToSave.push({ fromDate: '', toDate: '', totalPages: parsedPages, bookSize: 'A4 Size Book' });
     }
 
     setSaving(true);
     try {
-      const payload = {
-        recordType,
-        employeeName: employeeName.trim(),
-        submittedBy: employeeName.trim(),
-        designation: designation.trim(),
-        departmentOrWard: departmentOrWard.trim(),
-        department: departmentOrWard.trim(),
-        registerName: registerName.trim(),
-        totalPages: parsedPages,
-        receivedDate: new Date().toISOString().slice(0, 10),
-        retentionPeriod: '5 Years',
-        source: 'REGISTER_INPUT'
-      };
+      const newlySaved = [];
+      for (let i = 0; i < entriesToSave.length; i++) {
+        const pair = entriesToSave[i];
+        const customRef = referenceNo.trim()
+          ? (entriesToSave.length > 1 ? `${referenceNo.trim()}-${i + 1}` : referenceNo.trim())
+          : '';
+        const payload = {
+          refNo: customRef,
+          recordType,
+          employeeName: employeeName.trim(),
+          submittedBy: employeeName.trim(),
+          designation: designation.trim(),
+          departmentOrWard: departmentOrWard.trim(),
+          department: departmentOrWard.trim(),
+          registerName: registerName.trim(),
+          totalPages: pair.totalPages,
+          periodFrom: pair.fromDate || '',
+          periodTo: pair.toDate || '',
+          receivedDate: new Date().toISOString().slice(0, 10),
+          retentionPeriod: '5 Years',
+          source: entryDeviceMode === 'COMPUTER' ? `REGISTER_INPUT_COMPUTER_${pair.bookSize}` : 'REGISTER_INPUT'
+        };
 
-      const res = await fetch('/api/record-room-inventory', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        const res = await fetch('/api/record-room-inventory', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToast('error', errData.error || 'Master Database-ல் சேமிப்பதில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
+          return;
+        }
+        const data = await res.json();
+        const savedRec = data.record || {
+          id: Date.now() + i,
+          refNo: customRef || `RR/${new Date().getFullYear()}/${String(records.length + i + 1).padStart(4, '0')}`,
+          ...payload
+        };
+        newlySaved.push(savedRec);
+      }
+
+      const updated = [...records, ...newlySaved];
+      setRecords(updated);
+      localStorage.setItem(LOCAL_MIRROR_KEY, JSON.stringify(updated));
+
+      // Show single centered Success Message Box
+      setCenterSuccessModal({
+        count: newlySaved.length,
+        registerName: registerName.trim(),
+        employeeName: employeeName.trim(),
+        totalPages: entriesToSave.reduce((sum, x) => sum + (Number(x.totalPages) || 0), 0),
+        refs: newlySaved.map((x) => x.refNo).filter(Boolean)
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        const savedRec = data.record || { id: Date.now(), refNo: `RR/${new Date().getFullYear()}/${String(records.length + 1).padStart(4, '0')}`, ...payload };
-        const updated = [...records, savedRec];
-        setRecords(updated);
-        localStorage.setItem(LOCAL_MIRROR_KEY, JSON.stringify(updated));
-        showToast('success', `வெற்றிகரமாக Master Database-ல் சேமிக்கப்பட்டது! (${savedRec.refNo} • ${parsedPages} Pages)`);
-        handleClear();
+      if (entryDeviceMode === 'COMPUTER') {
+        const lastSaved = entriesToSave[entriesToSave.length - 1];
+        const nextFromAfterSave = addOneDayDMY(lastSaved?.toDate || '');
+        setComputerRows([
+          {
+            id: `row_${Date.now()}`,
+            fromDate: nextFromAfterSave || '',
+            toDate: '',
+            totalPages: String(lastSaved?.totalPages || '200'),
+            bookSize: lastSaved?.bookSize || 'A4 Size Book'
+          }
+        ]);
+        setReferenceNo('');
+        if (!oneTimeLocked) {
+          setRegisterName('');
+        }
       } else {
-        const errData = await res.json().catch(() => ({}));
-        showToast('error', errData.error || 'Master Database-ல் சேமிப்பதில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
+        handleClear();
       }
     } catch {
       showToast('error', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
@@ -591,20 +777,436 @@ const RegisterInventoryInputPage = () => {
                   boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)'
                 }}
               >
-                <div style={{ padding: '0.95rem 1.25rem', borderBottom: '1.5px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '0.85rem', background: 'linear-gradient(90deg, #f8fafc 0%, #eff6ff 100%)' }}>
-                  <div style={{ width: '48px', height: '48px', borderRadius: '0.7rem', backgroundColor: '#1e3a8a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <BookOpen size={25} />
-                  </div>
-                  <div>
-                    <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 900, color: '#071b44' }}>
-                      Register Inventory – Input Form
-                    </h2>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#1e3a8a' }}>
-                      பதிவேட்டு விவரப் பதிவு படிவம்
+                <div style={{ padding: '0.85rem 1.2rem', borderBottom: '1.5px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', background: 'linear-gradient(90deg, #f8fafc 0%, #eff6ff 100%)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{ width: '44px', height: '44px', borderRadius: '0.65rem', backgroundColor: '#1e3a8a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <BookOpen size={23} />
                     </div>
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: '1.22rem', fontWeight: 900, color: '#071b44' }}>
+                        {entryDeviceMode === 'COMPUTER'
+                          ? 'Register Inventory – Input Form (Computer Use)'
+                          : 'Register Inventory – Input Form (Mobile Use)'}
+                      </h2>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#1e3a8a' }}>
+                        பதிவேட்டு விவரப் பதிவு படிவம்
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mobile Use / Computer Use Mode Switcher */}
+                  <div style={{ display: 'inline-flex', backgroundColor: '#e2e8f0', padding: '0.22rem', borderRadius: '0.6rem', gap: '0.25rem', border: '1px solid #cbd5e1' }}>
+                    <button
+                      type="button"
+                      onClick={() => setEntryDeviceMode('MOBILE')}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.38rem',
+                        padding: '0.42rem 0.85rem',
+                        borderRadius: '0.45rem',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontWeight: 800,
+                        fontSize: '0.84rem',
+                        backgroundColor: entryDeviceMode === 'MOBILE' ? '#1d4ed8' : 'transparent',
+                        color: entryDeviceMode === 'MOBILE' ? '#ffffff' : '#334155',
+                        boxShadow: entryDeviceMode === 'MOBILE' ? '0 2px 6px rgba(29, 78, 216, 0.3)' : 'none'
+                      }}
+                    >
+                      <Smartphone size={16} /> Mobile Use
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEntryDeviceMode('COMPUTER')}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.38rem',
+                        padding: '0.42rem 0.85rem',
+                        borderRadius: '0.45rem',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontWeight: 800,
+                        fontSize: '0.84rem',
+                        backgroundColor: entryDeviceMode === 'COMPUTER' ? '#0f294a' : 'transparent',
+                        color: entryDeviceMode === 'COMPUTER' ? '#ffffff' : '#334155',
+                        boxShadow: entryDeviceMode === 'COMPUTER' ? '0 2px 6px rgba(15, 41, 74, 0.3)' : 'none'
+                      }}
+                    >
+                      <Monitor size={16} /> Computer Use
+                    </button>
                   </div>
                 </div>
 
+                {entryDeviceMode === 'COMPUTER' ? (
+                  <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {/* Row 1: One Time Fill-up (Mouse Click Only) */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'auto minmax(210px, 1.15fr) minmax(160px, 1fr) minmax(160px, 1fr) minmax(165px, 1fr) auto',
+                        gap: '0.6rem',
+                        alignItems: 'center',
+                        backgroundColor: '#f8fafc',
+                        border: '1.5px solid #cbd5e1',
+                        borderRadius: '0.7rem',
+                        padding: '0.6rem 0.75rem'
+                      }}
+                    >
+                      <div style={{ backgroundColor: '#dc2626', color: '#ffffff', padding: '0.45rem 0.65rem', borderRadius: '0.5rem', fontWeight: 900, fontSize: '0.74rem', lineHeight: 1.3, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        One Time Fill-up<br />(ஒருமுறை மட்டும்)
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                          Record Type / பதிவு வகை <span style={{ color: '#dc2626' }}>*</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.3rem' }}>
+                          <button
+                            type="button"
+                            disabled={oneTimeLocked}
+                            onClick={() => { setRecordType('DEPARTMENT'); setDepartmentOrWard(''); }}
+                            style={{
+                              flex: 1,
+                              padding: '0.36rem 0.45rem',
+                              borderRadius: '0.4rem',
+                              border: recordType === 'DEPARTMENT' ? '2px solid #7c3aed' : '1px solid #cbd5e1',
+                              backgroundColor: recordType === 'DEPARTMENT' ? '#ede9fe' : '#ffffff',
+                              color: '#0f172a',
+                              fontWeight: 800,
+                              fontSize: '0.74rem',
+                              cursor: oneTimeLocked ? 'not-allowed' : 'pointer',
+                              opacity: oneTimeLocked ? 0.75 : 1
+                            }}
+                          >
+                            Dept-wise
+                          </button>
+                          <button
+                            type="button"
+                            disabled={oneTimeLocked}
+                            onClick={() => { setRecordType('WARD'); setDepartmentOrWard(''); }}
+                            style={{
+                              flex: 1,
+                              padding: '0.36rem 0.45rem',
+                              borderRadius: '0.4rem',
+                              border: recordType === 'WARD' ? '2px solid #16a34a' : '1px solid #cbd5e1',
+                              backgroundColor: recordType === 'WARD' ? '#dcfce7' : '#ffffff',
+                              color: '#0f172a',
+                              fontWeight: 800,
+                              fontSize: '0.74rem',
+                              cursor: oneTimeLocked ? 'not-allowed' : 'pointer',
+                              opacity: oneTimeLocked ? 0.75 : 1
+                            }}
+                          >
+                            Ward-wise
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                          Department / Ward <span style={{ color: '#dc2626' }}>*</span>
+                        </div>
+                        <select
+                          disabled={oneTimeLocked}
+                          value={departmentOrWard}
+                          onChange={(e) => setDepartmentOrWard(e.target.value)}
+                          style={{ ...inputStyle, padding: '0.42rem 0.55rem', fontSize: '0.82rem', backgroundColor: oneTimeLocked ? '#f1f5f9' : '#ffffff' }}
+                        >
+                          <option value="">Select {recordType === 'WARD' ? 'Ward' : 'Department'}...</option>
+                          {currentDropdownOptions.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                          {departmentOrWard && !currentDropdownOptions.includes(departmentOrWard) && (
+                            <option value={departmentOrWard}>{departmentOrWard}</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                          Employee Name <span style={{ color: '#dc2626' }}>*</span>
+                        </div>
+                        <input
+                          type="text"
+                          disabled={oneTimeLocked}
+                          value={employeeName}
+                          onChange={(e) => setEmployeeName(e.target.value)}
+                          placeholder="Employee Name"
+                          style={{ ...inputStyle, padding: '0.42rem 0.6rem', fontSize: '0.82rem', backgroundColor: oneTimeLocked ? '#f1f5f9' : '#ffffff' }}
+                        />
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                          Designation <span style={{ color: '#dc2626' }}>*</span>
+                        </div>
+                        <select
+                          disabled={oneTimeLocked}
+                          value={designation}
+                          onChange={(e) => setDesignation(e.target.value)}
+                          style={{ ...inputStyle, padding: '0.42rem 0.55rem', fontSize: '0.82rem', backgroundColor: oneTimeLocked ? '#f1f5f9' : '#ffffff' }}
+                        >
+                          <option value="">Select Designation...</option>
+                          {DESIGNATIONS_LIST.map((d) => (
+                            <option key={d} value={d}>{d}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setOneTimeLocked((prev) => !prev)}
+                        style={{
+                          padding: '0.45rem 0.65rem',
+                          borderRadius: '0.5rem',
+                          border: oneTimeLocked ? '1.5px solid #16a34a' : '1.5px solid #94a3b8',
+                          backgroundColor: oneTimeLocked ? '#dcfce7' : '#ffffff',
+                          color: oneTimeLocked ? '#14532d' : '#334155',
+                          fontWeight: 900,
+                          fontSize: '0.74rem',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '0.1rem',
+                          whiteSpace: 'nowrap'
+                        }}
+                        title="Lock / Unlock One-Time Fill-up fields"
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                          {oneTimeLocked ? <Lock size={13} /> : <Unlock size={13} />}
+                          {oneTimeLocked ? 'Locked' : 'Lock'}
+                        </span>
+                        <span style={{ fontSize: '0.66rem', fontWeight: 700 }}>(One Time Only)</span>
+                      </button>
+                    </div>
+
+                    {/* Row 2: Register Name | Reference Number */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1.5fr) minmax(200px, 1fr)', gap: '0.75rem', alignItems: 'end' }}>
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#071b44', marginBottom: '0.25rem' }}>
+                          Register Name / பதிவேட்டின் பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={registerName}
+                          onChange={(e) => setRegisterName(e.target.value)}
+                          placeholder="Enter Register Name..."
+                          style={{ ...inputStyle, padding: '0.48rem 0.7rem', fontSize: '0.88rem' }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#071b44', marginBottom: '0.25rem' }}>
+                          Reference Number / குறிப்பு எண்
+                        </label>
+                        <input
+                          type="text"
+                          value={referenceNo}
+                          onChange={(e) => setReferenceNo(e.target.value)}
+                          placeholder={`Auto (e.g. RR/${new Date().getFullYear()}/${String(records.length + 1).padStart(4, '0')})`}
+                          style={{ ...inputStyle, padding: '0.48rem 0.7rem', fontSize: '0.88rem' }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Multi-Row Continuous Table: From Date (6) | To Date (7) | Total Pages (auto-copy + editable) | Size | Auto No */}
+                    <div style={{ border: '1.5px solid #93c5fd', borderRadius: '0.65rem', overflow: 'hidden' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#153263', color: '#ffffff' }}>
+                            <th style={{ padding: '0.5rem 0.45rem', textAlign: 'center', width: '48px', borderRight: '1px solid rgba(255,255,255,0.2)' }}>#</th>
+                            <th style={{ padding: '0.5rem 0.6rem', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.2)' }}>
+                              <span style={{ backgroundColor: '#2563eb', color: '#ffffff', padding: '0.08rem 0.42rem', borderRadius: '999px', fontSize: '0.72rem', marginRight: '0.35rem' }}>6</span>
+                              From Date (dd-mm-yyyy) *
+                            </th>
+                            <th style={{ padding: '0.5rem 0.6rem', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.2)' }}>
+                              <span style={{ backgroundColor: '#7c3aed', color: '#ffffff', padding: '0.08rem 0.42rem', borderRadius: '999px', fontSize: '0.72rem', marginRight: '0.35rem' }}>7</span>
+                              To Date (dd-mm-yyyy) *
+                            </th>
+                            <th style={{ padding: '0.5rem 0.6rem', textAlign: 'center', width: '155px', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Total Pages *</th>
+                            <th style={{ padding: '0.5rem 0.6rem', textAlign: 'center', width: '175px', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Size</th>
+                            <th style={{ padding: '0.5rem 0.6rem', textAlign: 'center', width: '130px' }}>Auto No</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {computerRows.map((row, idx) => {
+                            const rowAutoNo = `REG-${String(records.length + idx + 1).padStart(6, '0')}`;
+                            return (
+                              <tr key={row.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                <td style={{ padding: '0.4rem', textAlign: 'center', fontWeight: 800, color: '#475569' }}>
+                                  {idx + 1}
+                                  {computerRows.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setComputerRows((prev) => prev.filter((_, i) => i !== idx))}
+                                      style={{ display: 'block', margin: '0.15rem auto 0', border: 'none', background: 'transparent', color: '#dc2626', fontWeight: 900, fontSize: '0.72rem', cursor: 'pointer' }}
+                                      title="Remove Row"
+                                    >
+                                      ✕
+                                    </button>
+                                  )}
+                                </td>
+                                <td style={{ padding: '0.4rem 0.5rem' }}>
+                                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                    <input
+                                      ref={(el) => { rowFromRefs.current[row.id] = el; }}
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={row.fromDate}
+                                      onChange={(e) => updateComputerRow(idx, 'fromDate', autoFormatDateInput(e.target.value))}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          rowToRefs.current[row.id]?.focus();
+                                          rowToRefs.current[row.id]?.select();
+                                        }
+                                      }}
+                                      placeholder="dd-mm-yyyy"
+                                      style={{ ...inputStyle, padding: '0.4rem 2.2rem 0.4rem 0.6rem', backgroundColor: '#fefce8', borderColor: '#2563eb', fontWeight: 900, fontSize: '0.9rem' }}
+                                    />
+                                    <input
+                                      ref={(el) => { rowFromPickerRefs.current[row.id] = el; }}
+                                      type="date"
+                                      value={dmyToIso(row.fromDate)}
+                                      onChange={(e) => {
+                                        const dmy = isoToDMY(e.target.value);
+                                        if (dmy) {
+                                          updateComputerRow(idx, 'fromDate', dmy);
+                                          setTimeout(() => rowToRefs.current[row.id]?.focus(), 20);
+                                        }
+                                      }}
+                                      style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+                                      tabIndex={-1}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const el = rowFromPickerRefs.current[row.id];
+                                        if (el?.showPicker) el.showPicker();
+                                        else el?.click();
+                                      }}
+                                      title="Pick From Date (dd-mm-yyyy)"
+                                      style={{ position: 'absolute', right: '0.35rem', background: '#dbeafe', border: '1px solid #93c5fd', borderRadius: '0.32rem', padding: '0.2rem 0.28rem', color: '#1d4ed8', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                    >
+                                      <Calendar size={14} />
+                                    </button>
+                                  </div>
+                                </td>
+                                <td style={{ padding: '0.4rem 0.5rem' }}>
+                                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                    <input
+                                      ref={(el) => { rowToRefs.current[row.id] = el; }}
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={row.toDate}
+                                      onChange={(e) => updateComputerRow(idx, 'toDate', autoFormatDateInput(e.target.value))}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          handleComputerRowToDateEnter(idx);
+                                        }
+                                      }}
+                                      placeholder="dd-mm-yyyy (Enter → Next Row)"
+                                      style={{ ...inputStyle, padding: '0.4rem 2.2rem 0.4rem 0.6rem', backgroundColor: '#fefce8', borderColor: '#7c3aed', fontWeight: 900, fontSize: '0.9rem' }}
+                                    />
+                                    <input
+                                      ref={(el) => { rowToPickerRefs.current[row.id] = el; }}
+                                      type="date"
+                                      value={dmyToIso(row.toDate)}
+                                      onChange={(e) => {
+                                        const dmy = isoToDMY(e.target.value);
+                                        if (dmy) {
+                                          updateComputerRow(idx, 'toDate', dmy);
+                                          setTimeout(() => rowToRefs.current[row.id]?.focus(), 20);
+                                        }
+                                      }}
+                                      style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
+                                      tabIndex={-1}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const el = rowToPickerRefs.current[row.id];
+                                        if (el?.showPicker) el.showPicker();
+                                        else el?.click();
+                                      }}
+                                      title="Pick To Date (dd-mm-yyyy)"
+                                      style={{ position: 'absolute', right: '0.35rem', background: '#ede9fe', border: '1px solid #c4b5fd', borderRadius: '0.32rem', padding: '0.2rem 0.28rem', color: '#7c3aed', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                    >
+                                      <Calendar size={14} />
+                                    </button>
+                                  </div>
+                                </td>
+                                <td style={{ padding: '0.4rem 0.5rem', backgroundColor: '#eff6ff' }}>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    inputMode="numeric"
+                                    value={row.totalPages}
+                                    onChange={(e) => updateComputerRow(idx, 'totalPages', String(e.target.value || '').replace(/[^0-9]/g, ''))}
+                                    onKeyDown={(e) => {
+                                      if (['.', ',', '-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                                    }}
+                                    placeholder="Pages"
+                                    style={{ ...inputStyle, padding: '0.4rem 0.55rem', textAlign: 'center', fontWeight: 900, fontSize: '0.9rem', backgroundColor: '#ffffff', borderColor: '#93c5fd' }}
+                                  />
+                                </td>
+                                <td style={{ padding: '0.4rem 0.5rem' }}>
+                                  <select
+                                    value={row.bookSize}
+                                    onChange={(e) => updateComputerRow(idx, 'bookSize', e.target.value)}
+                                    style={{ ...inputStyle, padding: '0.4rem 0.45rem', fontSize: '0.82rem' }}
+                                  >
+                                    <option value="A4 Size Book">A4 Size Book</option>
+                                    <option value="A3 Size Book">A3 Size Book</option>
+                                    <option value="B6 Size Book (A4/2)">B6 Size Book (A4/2)</option>
+                                    <option value="Foolscap / Legal">Foolscap / Legal</option>
+                                  </select>
+                                </td>
+                                <td style={{ padding: '0.4rem 0.5rem', textAlign: 'center' }}>
+                                  <span style={{ display: 'inline-block', padding: '0.28rem 0.55rem', borderRadius: '0.38rem', backgroundColor: '#ede9fe', border: '1px solid #c4b5fd', color: '#3730a3', fontWeight: 900, fontSize: '0.8rem', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                    {rowAutoNo}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Single Final Save Button (Mouse Click Only) */}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingTop: '0.25rem' }}>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={handleSave}
+                        style={{
+                          minWidth: '230px',
+                          padding: '0.72rem 2rem',
+                          borderRadius: '0.65rem',
+                          border: 'none',
+                          background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '1.05rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.6rem',
+                          cursor: saving ? 'not-allowed' : 'pointer',
+                          boxShadow: '0 4px 14px rgba(21, 128, 61, 0.4)'
+                        }}
+                      >
+                        <Save size={21} /> {saving ? 'சேமிக்கிறது...' : 'Save / பதிவு செய்'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                 <form onSubmit={handleSave} style={{ padding: '1.25rem' }}>
                   {/* Record Type Selector (Department-wise | Ward-wise) */}
                   <div
@@ -843,6 +1445,7 @@ const RegisterInventoryInputPage = () => {
                     </button>
                   </div>
                 </form>
+                )}
               </section>
 
               {/* REGISTER INVENTORY – LIST / REPORT (BELOW INPUT FORM) */}
@@ -1101,6 +1704,53 @@ const RegisterInventoryInputPage = () => {
           )}
         </main>
       </div>
+
+      {/* Centered Final Save Success Message Modal */}
+      {centerSuccessModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100010,
+            backgroundColor: 'rgba(15, 23, 42, 0.58)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div style={{ width: '100%', maxWidth: '460px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2.5px solid #16a34a', padding: '1.5rem', textAlign: 'center', boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)' }}>
+            <div style={{ width: '58px', height: '58px', borderRadius: '50%', backgroundColor: '#dcfce7', color: '#16a34a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: '0.75rem' }}>
+              <CheckCircle size={36} />
+            </div>
+            <h3 style={{ margin: '0 0 0.35rem', fontSize: '1.2rem', fontWeight: 900, color: '#14532d' }}>
+              Saved Successfully!
+            </h3>
+            <div style={{ fontSize: '0.94rem', fontWeight: 800, color: '#166534', marginBottom: '0.75rem' }}>
+              வெற்றிகரமாக Master Database-ல் சேமிக்கப்பட்டது!
+            </div>
+            <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '0.55rem', padding: '0.7rem 0.9rem', marginBottom: '1.1rem', fontSize: '0.84rem', color: '#0f172a', textAlign: 'left', lineHeight: 1.55 }}>
+              <div><strong>Saved Entries:</strong> {centerSuccessModal.count}</div>
+              <div><strong>Employee:</strong> {centerSuccessModal.employeeName}</div>
+              <div><strong>Register Name:</strong> {centerSuccessModal.registerName}</div>
+              <div><strong>Total Pages:</strong> {centerSuccessModal.totalPages}</div>
+              {centerSuccessModal.refs?.length > 0 && (
+                <div><strong>Ref No.:</strong> {centerSuccessModal.refs.join(', ')}</div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setCenterSuccessModal(null)}
+              style={{ padding: '0.55rem 2.2rem', borderRadius: '0.5rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', cursor: 'pointer', boxShadow: '0 3px 10px rgba(22, 163, 74, 0.35)' }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
