@@ -1792,7 +1792,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setIsSavingEdit(false);
         return;
       }
-      if (sqlUpdRes.ok && sqlUpdData?.success !== false) {
+      if (sqlUpdRes.ok && sqlUpdData?.success === true && sqlUpdData?.dbMasterUpdated === true && sqlUpdData?.verified === true) {
         directSqlUpdated = true;
       }
 

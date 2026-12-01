@@ -1078,7 +1078,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       };
 
       let savedOk = false;
-      // 1. Primary Direct PostgreSQL Persistence (/api/bills-workflow-sync UPDATE_BILL)
+      let failureDetailMsg = 'Bill Update Failed! DB MASTER Synchronisation Failed. Changes have not been confirmed. Please retry.';
+      // 1. Primary Atomic PostgreSQL Transaction + Read-After-Write Verification (/api/bills-workflow-sync UPDATE_BILL)
       try {
         const sqlUpdRes = await fetch('/api/bills-workflow-sync', {
           method: 'POST',
@@ -1113,25 +1114,33 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setEditBillSaving(false);
           return;
         }
-        if (sqlUpdRes.ok && sqlUpdData?.success !== false) {
+        if (
+          sqlUpdRes.ok &&
+          sqlUpdData?.success === true &&
+          sqlUpdData?.dbMasterUpdated === true &&
+          sqlUpdData?.verified === true
+        ) {
           savedOk = true;
+        } else if (sqlUpdData?.message) {
+          failureDetailMsg = sqlUpdData.message;
         }
       } catch (sqlErr) {
         console.warn('Direct PostgreSQL UPDATE_BILL warning:', sqlErr);
       }
 
-      // 2. Non-blocking background sync to legacy backend endpoints
+      // MANDATORY RULE: NEVER show Success if DB MASTER Update + Read-After-Write Verification did NOT succeed!
+      if (!savedOk) {
+        setEditBillDuplicateError(failureDetailMsg);
+        setEditBillSaving(false);
+        return;
+      }
+
+      // 2. Non-blocking background sync to legacy backend endpoints (ONLY after PostgreSQL DB MASTER verified)
       fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(fullPayload)
       }).catch(() => {});
-
-      if (!savedOk) {
-        setEditBillDuplicateError('PostgreSQL Database update failed. Please try again.');
-        setEditBillSaving(false);
-        return;
-      }
 
       // Update local state immediately so Screen, PDF, and Excel reflect new values right away
       const patchList = (list) =>
@@ -3038,7 +3047,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         // Fast Receiving Optimisation: prioritise direct PostgreSQL (/api/bills-workflow-sync) with tight non-blocking timeouts on legacy Render endpoints
         const [syncSettled, tableSettled, masterSettled, rcSettled] = await Promise.allSettled([
           ['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)
-            ? fetchWithTimeout(`/api/bills-workflow-sync?_t=${nowTs}`, { cache: 'no-store' }, 5000)
+            ? fetchWithTimeout(`/api/bills-workflow-sync?_t=${nowTs}`, { cache: 'no-store' }, 15000)
             : Promise.resolve(null),
           fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 2500),
           ['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)
@@ -16261,21 +16270,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               <Check size={38} strokeWidth={3.2} />
             </div>
             <h3 style={{ margin: '0 0 0.75rem', fontSize: '1.35rem', fontWeight: 800, color: '#14532d' }}>
-              Bill Entry Updated Successfully!
+              Bill Updated Successfully!
             </h3>
             <div
               style={{
                 backgroundColor: '#dcfce7',
                 borderRadius: '0.55rem',
-                padding: '0.75rem 1rem',
+                padding: '0.85rem 1.05rem',
                 marginBottom: '1.25rem',
-                fontSize: '0.95rem',
+                fontSize: '0.9rem',
                 fontWeight: 700,
-                color: '#0f172a',
-                lineHeight: 1.45
+                color: '#14532d',
+                lineHeight: 1.65,
+                textAlign: 'left'
               }}
             >
-              The bill details have been edited and new data saved successfully.
+              <div>✓ DB MASTER Updated Successfully.</div>
+              <div>✓ B1 / B4 Dashboard Synchronised Successfully.</div>
+              <div>✓ All Records Verified Successfully.</div>
             </div>
             <button
               type="button"

@@ -4692,11 +4692,31 @@ export default async function handler(req, res) {
           let updatedMasterCount = 0;
           let updatedA1Count = 0;
           let updatedA4Count = 0;
-          try {
-            await db.query('BEGIN');
-            const origRegU = origReg.toUpperCase();
+          let oldSnapshot = null;
+          const origRegU = origReg.toUpperCase();
+          const newRegU = (newReg || origReg).toUpperCase();
+          const isA1Edit = sourceTbl === 'A1' || sourceTbl === 'B1';
+          const isA4Edit = sourceTbl === 'A4' || sourceTbl === 'B4' || sourceTbl === 'CMCHIS';
 
-            // 1. Update existing record in new_bill_details
+          try {
+            // 0. Capture Old Values for Audit History BEFORE Transaction
+            try {
+              const oldRes = await db.query(
+                `SELECT id, bill_register_no, invoice_no, invoice_date, amount, company_name_address
+                 FROM new_bill_details
+                 WHERE ($1 <> '' AND UPPER(TRIM(bill_register_no)) = $1)
+                    OR ($2 > 0 AND $3 = 'MASTER' AND id = $2)
+                 LIMIT 1`,
+                [origRegU, billId, sourceTbl || 'MASTER']
+              );
+              if (oldRes.rows && oldRes.rows.length > 0) {
+                oldSnapshot = oldRes.rows[0];
+              }
+            } catch (oldErr) {}
+
+            await db.query('BEGIN');
+
+            // 1. Update existing record in new_bill_details (DB MASTER) — NEVER INSERT
             const mRes = await db.query(
               `UPDATE new_bill_details
                SET bill_register_no = COALESCE(NULLIF($1, ''), bill_register_no),
@@ -4736,7 +4756,7 @@ export default async function handler(req, res) {
             );
             updatedA1Count = a1Res.rowCount || 0;
 
-            // 3. Update existing record in a4 (CMCHIS Assistant Existing Master DB)
+            // 3. Update existing record in a4 (B4 CMCHIS Assistant Existing Master DB)
             const a4Res = await db.query(
               `UPDATE a4
                SET bill_register_no = COALESCE(NULLIF($1, ''), bill_register_no),
@@ -4752,8 +4772,27 @@ export default async function handler(req, res) {
             );
             updatedA4Count = a4Res.rowCount || 0;
 
-            // 4. Permanent Audit Trail
+            // MANDATORY ROLLBACK GUARD: DB MASTER must be updated, and source Assistant table must be updated
+            if (updatedMasterCount === 0 || (isA1Edit && updatedA1Count === 0) || (isA4Edit && updatedA4Count === 0)) {
+              await db.query('ROLLBACK');
+              return res.status(500).json({
+                success: false,
+                dbMasterUpdated: false,
+                assistantSynchronised: false,
+                verified: false,
+                updatedMasterCount,
+                updatedA1Count,
+                updatedA4Count,
+                message: 'Bill Update Failed! DB MASTER Synchronisation Failed. Changes have not been confirmed. Please retry.'
+              });
+            }
+
+            // 4. Permanent Audit Trail (Old Value -> New Value + Edited Date)
             try {
+              const oldSummary = oldSnapshot
+                ? `OLD[Reg:${oldSnapshot.bill_register_no || '—'}, Inv:${oldSnapshot.invoice_no || '—'}, Amt:${oldSnapshot.amount ?? '—'}]`
+                : 'OLD[N/A]';
+              const newSummary = `NEW[Reg:${newReg || origReg}, Inv:${cleanInv}, Amt:${parsedAmt}]`;
               await db.query(
                 `INSERT INTO bill_correction_audit_trails (
                   bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
@@ -4763,7 +4802,7 @@ export default async function handler(req, res) {
                   sourceTbl || 'BILLING_ENTRY',
                   editedBy,
                   editComment,
-                  `Updated Invoice: ${cleanInv}, Amount: ${parsedAmt} (Master:${updatedMasterCount}, A1:${updatedA1Count}, A4:${updatedA4Count})`
+                  `${oldSummary} -> ${newSummary} | EditedAt:${new Date().toISOString()} (Master:${updatedMasterCount}, A1:${updatedA1Count}, A4:${updatedA4Count})`
                 ]
               );
             } catch (auditErr) {}
@@ -4774,14 +4813,72 @@ export default async function handler(req, res) {
             throw updErr;
           }
 
+          // 5. MANDATORY READ-AFTER-WRITE VERIFICATION (Re-read DB MASTER & Assistant table after COMMIT)
+          const verifyMasterRes = await db.query(
+            `SELECT id, bill_register_no, invoice_no, invoice_date, amount, company_name_address
+             FROM new_bill_details
+             WHERE ($1 <> '' AND UPPER(TRIM(bill_register_no)) = $1)
+                OR ($2 > 0 AND $3 = 'MASTER' AND id = $2)
+             LIMIT 1`,
+            [newRegU, billId, sourceTbl || 'MASTER']
+          );
+          const verifiedMasterRow = (verifyMasterRes.rows && verifyMasterRes.rows[0]) || null;
+
+          let verifiedAssistantRow = null;
+          if (isA1Edit) {
+            const verifyA1Res = await db.query(
+              `SELECT id, bill_register_no, invoice_no, invoice_date, amount, company_name_address
+               FROM a1
+               WHERE ($1 <> '' AND UPPER(TRIM(bill_register_no)) = $1) OR ($2 > 0 AND id = $2)
+               ORDER BY id DESC LIMIT 1`,
+              [newRegU, billId]
+            );
+            verifiedAssistantRow = (verifyA1Res.rows && verifyA1Res.rows[0]) || null;
+          } else if (isA4Edit) {
+            const verifyA4Res = await db.query(
+              `SELECT id, bill_register_no, invoice_no, invoice_date, amount, company_name_address
+               FROM a4
+               WHERE ($1 <> '' AND UPPER(TRIM(bill_register_no)) = $1) OR ($2 > 0 AND id = $2)
+               ORDER BY id DESC LIMIT 1`,
+              [newRegU, billId]
+            );
+            verifiedAssistantRow = (verifyA4Res.rows && verifyA4Res.rows[0]) || null;
+          }
+
+          const masterVerified = Boolean(
+            verifiedMasterRow &&
+            (!cleanInv || normInvStrict(verifiedMasterRow.invoice_no) === normInvStrict(cleanInv)) &&
+            Math.round(Number(verifiedMasterRow.amount) || 0) === parsedAmt
+          );
+          const assistantVerified = (!isA1Edit && !isA4Edit) || Boolean(
+            verifiedAssistantRow &&
+            (!cleanInv || normInvStrict(verifiedAssistantRow.invoice_no) === normInvStrict(cleanInv)) &&
+            Math.round(Number(verifiedAssistantRow.amount) || 0) === parsedAmt
+          );
+
+          if (!masterVerified || !assistantVerified) {
+            return res.status(500).json({
+              success: false,
+              dbMasterUpdated: masterVerified,
+              assistantSynchronised: assistantVerified,
+              verified: false,
+              message: 'Bill Update Failed! DB MASTER Read-After-Write Verification Failed. Changes have not been confirmed. Please retry.'
+            });
+          }
+
           const state = await fetchSynchronizedBillState();
           return res.status(200).json({
             ...state,
             success: true,
+            dbMasterUpdated: true,
+            assistantSynchronised: true,
+            verified: true,
+            verifiedMasterRow,
+            verifiedAssistantRow,
             updatedMasterCount,
             updatedA1Count,
             updatedA4Count,
-            message: 'Bill updated permanently in PostgreSQL.'
+            message: 'Bill Updated Successfully! DB MASTER Updated & Verified.'
           });
         }
 
