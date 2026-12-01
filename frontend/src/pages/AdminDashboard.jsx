@@ -1767,6 +1767,7 @@ const AdminDashboard = ({ initialTab }) => {
   const [predictedNextId, setPredictedNextId] = useState('Loading...');
   const [printSinglePage, setPrintSinglePage] = useState(false);
   const [printImmediately, setPrintImmediately] = useState(false);
+  const printImmediatelyRef = useRef(false);
   const [sequentialLock, setSequentialLock] = useState(false);
 
   useEffect(() => {
@@ -5058,6 +5059,13 @@ const isPatientActive = (p) => {
 
       if (Object.keys(errors).length > 0) {
         setFormErrors(errors);
+        const missingList = Object.values(errors).join(' | ');
+        setError(`Please fill all mandatory fields before Save & Print: ${missingList}`);
+        const firstMissingKey = Object.keys(errors)[0];
+        if (firstMissingKey && fieldRefs[firstMissingKey]?.current) {
+          try { fieldRefs[firstMissingKey].current.focus(); } catch (focusErr) {}
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         setIsSubmitting(false);
         return;
       }
@@ -5159,7 +5167,7 @@ const isPatientActive = (p) => {
         // Standard New Admission
         response = await fetch(`${API_BASE_URL}/api/patients/admit`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders,
           body: JSON.stringify(payload)
         });
       }
@@ -5174,10 +5182,12 @@ const isPatientActive = (p) => {
         }
         fetchNextId();
         syncDynamicIpRanges(false);
-        if (printImmediately) {
+        const shouldPrintNow = !isReadmissionMode || printImmediatelyRef.current || printImmediately;
+        if (shouldPrintNow) {
           setViewMode('PRINT');
           setTimeout(() => {
             handlePrint();
+            printImmediatelyRef.current = false;
             setPrintImmediately(false);
           }, 450);
         } else {
@@ -12671,8 +12681,11 @@ const isPatientActive = (p) => {
                         type="submit" 
                         ref={fieldRefs.submit} 
                         className="new-btn-save" 
-                        onClick={() => setPrintImmediately(true)}
-                        disabled={isSubmitting || (isNewborn ? false : isFieldDisabled('street'))}
+                        onClick={() => {
+                          printImmediatelyRef.current = true;
+                          setPrintImmediately(true);
+                        }}
+                        disabled={isSubmitting}
                       >
                         🖨️ {isSubmitting ? 'Submitting...' : 'Save & Print'}
                       </button>
