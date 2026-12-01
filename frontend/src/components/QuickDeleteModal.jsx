@@ -13,6 +13,22 @@ const formatDeletedTimestamp = () => {
   return `${dd}-${mm}-${yyyy} ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}`;
 };
 
+const formatInvoiceDateSlash = (dateStr) => {
+  if (!dateStr) return '—';
+  const s = String(dateStr).trim();
+  if (!s || s === '—' || s === '-') return '—';
+  const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (iso) return `${iso[3].padStart(2, '0')}/${iso[2].padStart(2, '0')}/${iso[1]}`;
+  const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+  return s;
+};
+
+const formatRupeesFull = (val) => {
+  const num = Number(val) || 0;
+  return `₹${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
 export default function QuickDeleteModal({
   isOpen,
   onClose,
@@ -26,13 +42,15 @@ export default function QuickDeleteModal({
   const [invoiceNumberPart, setInvoiceNumberPart] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  // 2-step confirmation stage: null | 'STEP_1' ("Bill Deleted Successfully") | 'STEP_2' ("Deleted Successfully")
+  // Flow stages: null (typing) | 'CONFIRM' (Date & Amount displayed, press Enter to delete) | 'SUCCESS' (Bill Deleted Successfully, press Enter for next)
+  const [pendingConfirmBill, setPendingConfirmBill] = useState(null);
   const [confirmStage, setConfirmStage] = useState(null);
   const [lastDeletedInfo, setLastDeletedInfo] = useState(null);
   const [sessionDeletedList, setSessionDeletedList] = useState([]);
 
   const invoiceInputRef = useRef(null);
   const confirmOkBtnRef = useRef(null);
+  const executeDeleteRef = useRef(null);
 
   const companyOptions = useMemo(() => {
     const map = new Map();
@@ -71,6 +89,7 @@ export default function QuickDeleteModal({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg('');
+    setPendingConfirmBill(null);
     setConfirmStage(null);
     const t = setTimeout(() => {
       invoiceInputRef.current?.focus();
@@ -78,24 +97,45 @@ export default function QuickDeleteModal({
     return () => clearTimeout(t);
   }, [isOpen]);
 
-  // Auto-focus OK button during Step 1 / Step 2 confirmation & handle Enter / Escape globally while open
+  // Keyboard flow: CONFIRM -> Enter executes permanent delete | SUCCESS -> Enter clears & returns to Invoice No.
   useEffect(() => {
     if (!isOpen) return;
-    if (confirmStage) {
+    if (confirmStage === 'CONFIRM' && pendingConfirmBill) {
       const t = setTimeout(() => confirmOkBtnRef.current?.focus(), 25);
       const onKey = (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           e.stopPropagation();
-          if (confirmStage === 'STEP_1') {
-            setConfirmStage('STEP_2');
-          } else {
-            setConfirmStage(null);
-            setInvoiceNumberPart('');
-            setTimeout(() => {
-              invoiceInputRef.current?.focus();
-            }, 30);
+          if (!isDeleting && typeof executeDeleteRef.current === 'function') {
+            executeDeleteRef.current(pendingConfirmBill);
           }
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setPendingConfirmBill(null);
+          setConfirmStage(null);
+          setTimeout(() => invoiceInputRef.current?.focus(), 25);
+        }
+      };
+      window.addEventListener('keydown', onKey, true);
+      return () => {
+        clearTimeout(t);
+        window.removeEventListener('keydown', onKey, true);
+      };
+    }
+
+    if (confirmStage === 'SUCCESS') {
+      const t = setTimeout(() => confirmOkBtnRef.current?.focus(), 25);
+      const onKey = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          setConfirmStage(null);
+          setPendingConfirmBill(null);
+          setInvoiceNumberPart('');
+          setTimeout(() => {
+            invoiceInputRef.current?.focus();
+          }, 30);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
@@ -118,7 +158,7 @@ export default function QuickDeleteModal({
     };
     window.addEventListener('keydown', onEsc, true);
     return () => window.removeEventListener('keydown', onEsc, true);
-  }, [isOpen, confirmStage, onClose]);
+  }, [isOpen, confirmStage, pendingConfirmBill, isDeleting, onClose]);
 
   const buildFullInvoiceNo = (rawPart) => {
     const clean = String(rawPart || '').trim().replace(/\s+/g, '').replace(/[|/]/g, '-');
@@ -155,7 +195,8 @@ export default function QuickDeleteModal({
 
   if (!isOpen) return null;
 
-  const executeQuickDelete = async (overrideBill = null) => {
+  // Step 1: Enter on Invoice No. -> Find match -> Display Invoice Date & Amount + Show Confirmation
+  const requestConfirmDelete = (overrideBill = null) => {
     if (isDeleting || confirmStage) return;
     setErrorMsg('');
     const fullInvoiceNo = overrideBill ? String(overrideBill.invoiceNo || '').trim() : buildFullInvoiceNo(invoiceNumberPart);
@@ -195,6 +236,16 @@ export default function QuickDeleteModal({
       }
       targetBill = matches[0];
     }
+
+    setPendingConfirmBill(targetBill);
+    setConfirmStage('CONFIRM');
+  };
+
+  // Step 2: Enter on Confirmation -> Permanent Delete -> Success Message -> Enter -> Next Invoice No.
+  const executeQuickDelete = async (targetBill) => {
+    if (!targetBill || isDeleting) return;
+    setErrorMsg('');
+    const fullInvoiceNo = String(targetBill.invoiceNo || '').trim() || buildFullInvoiceNo(invoiceNumberPart);
 
     setIsDeleting(true);
     try {
@@ -241,7 +292,8 @@ export default function QuickDeleteModal({
         companyName: String(targetBill.companyName || String(targetBill.companyNameAndAddress || '').split(',')[0] || selectedCompanyObj?.name || '—').trim().toUpperCase(),
         year: selectedYear,
         invoiceNo: targetBill.invoiceNo || fullInvoiceNo,
-        amount: Math.round(Number(targetBill.amount ?? targetBill.invoiceAmount) || 0),
+        invoiceDate: formatInvoiceDateSlash(targetBill.invoiceDate || targetBill.receivedDate),
+        amount: Number(targetBill.amount ?? targetBill.invoiceAmount) || 0,
         deletedOn: formatDeletedTimestamp(),
       };
 
@@ -251,15 +303,27 @@ export default function QuickDeleteModal({
         await Promise.resolve(onBillDeleted(targetBill));
       }
 
-      // Enter 2-step confirmation loop: Step 1 -> Enter -> Step 2 -> Enter -> Invoice Input
-      setConfirmStage('STEP_1');
+      // Move to Success Stage -> Enter -> Next Invoice No.
+      setPendingConfirmBill(null);
+      setConfirmStage('SUCCESS');
     } catch (err) {
       setErrorMsg('Network error while deleting from PostgreSQL. Please retry.');
+      setPendingConfirmBill(null);
+      setConfirmStage(null);
       invoiceInputRef.current?.focus();
     } finally {
       setIsDeleting(false);
     }
   };
+  executeDeleteRef.current = executeQuickDelete;
+
+  const activePreviewBill = pendingConfirmBill || (confirmStage === 'SUCCESS' ? lastDeletedInfo : liveSearchPreview.exact);
+  const displayPreviewDate = activePreviewBill
+    ? (confirmStage === 'SUCCESS' ? activePreviewBill.invoiceDate : formatInvoiceDateSlash(activePreviewBill.invoiceDate || activePreviewBill.receivedDate))
+    : '—';
+  const displayPreviewAmount = activePreviewBill
+    ? formatRupeesFull(activePreviewBill.amount ?? activePreviewBill.invoiceAmount)
+    : '—';
 
   return (
     <div
@@ -388,55 +452,70 @@ export default function QuickDeleteModal({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    executeQuickDelete();
+                    requestConfirmDelete();
                   }
                 }}
-                placeholder="Type number (e.g. 449) & press ENTER"
+                placeholder="Type number (e.g. 767) & press ENTER"
                 style={{ flex: 1, border: 'none', outline: 'none', padding: '0.5rem 0.75rem', fontSize: '1.08rem', fontWeight: '900', color: '#1e3a8a' }}
               />
             </div>
             <button
               type="button"
               disabled={isDeleting || Boolean(confirmStage)}
-              onClick={executeQuickDelete}
+              onClick={() => requestConfirmDelete()}
               style={{
                 padding: '0.52rem 0.9rem',
                 borderRadius: '0.42rem',
-                border: '1.5px solid #dc2626',
-                backgroundColor: '#fee2e2',
-                color: '#b91c1c',
+                border: '1.5px solid #93c5fd',
+                backgroundColor: '#eff6ff',
+                color: '#1e3a8a',
                 fontWeight: '900',
                 fontSize: '0.82rem',
                 cursor: isDeleting || confirmStage ? 'not-allowed' : 'pointer',
                 whiteSpace: 'nowrap',
               }}
             >
-              {isDeleting ? 'Deleting…' : 'Press ENTER to Delete'}
+              {isDeleting ? 'Deleting…' : 'Press ENTER to Fetch Details'}
             </button>
           </div>
 
-          {/* Instant 0ms Live Search Match Preview & Quick-Pick Suggestions */}
-          {!confirmStage && invoiceNumberPart.trim() !== '' && (
+          {/* Row 4: Prominent Read-Only Locked Invoice Date & Invoice Amount Display */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <span style={{ fontWeight: '800', fontSize: '0.82rem', color: '#1e3a8a', backgroundColor: '#eff6ff', padding: '0.42rem 0.6rem', borderRadius: '0.38rem', whiteSpace: 'nowrap' }}>
+                Invoice Date :
+              </span>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.38rem 0.65rem', borderRadius: '0.42rem', backgroundColor: '#f1f5f9', border: '1.5px solid #cbd5e1', color: '#14532d', fontWeight: '900', fontSize: '1.08rem', letterSpacing: '0.3px', userSelect: 'none' }} title="Read-only Invoice Date">
+                <span style={{ flex: 1, textAlign: 'center' }}>{displayPreviewDate}</span>
+                <span style={{ fontSize: '0.82rem', opacity: 0.7 }}>🔒</span>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <span style={{ fontWeight: '800', fontSize: '0.82rem', color: '#1e3a8a', backgroundColor: '#eff6ff', padding: '0.42rem 0.6rem', borderRadius: '0.38rem', whiteSpace: 'nowrap' }}>
+                Invoice Amount :
+              </span>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.38rem 0.65rem', borderRadius: '0.42rem', backgroundColor: '#f1f5f9', border: '1.5px solid #cbd5e1', color: '#1d4ed8', fontWeight: '900', fontSize: '1.08rem', userSelect: 'none' }} title="Read-only Invoice Amount">
+                <span style={{ flex: 1, textAlign: 'center' }}>{displayPreviewAmount}</span>
+                <span style={{ fontSize: '0.82rem', opacity: 0.7 }}>🔒</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick-Pick Suggestions (while typing before exact match) */}
+          {!confirmStage && invoiceNumberPart.trim() !== '' && !liveSearchPreview.exact && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-              {liveSearchPreview.exact ? (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem', backgroundColor: '#eff6ff', border: '1.5px solid #3b82f6', borderRadius: '0.45rem', padding: '0.42rem 0.75rem', fontSize: '0.82rem', fontWeight: '800', color: '#1e3a8a' }}>
-                  <span>
-                    ✓ Match Ready: <strong>{liveSearchPreview.exact.billRegisterNo}</strong> • {String(liveSearchPreview.exact.companyName || String(liveSearchPreview.exact.companyNameAndAddress || '').split(',')[0] || '').toUpperCase()} • <strong>{liveSearchPreview.exact.invoiceNo}</strong> • ₹{Math.round(Number(liveSearchPreview.exact.amount ?? liveSearchPreview.exact.invoiceAmount) || 0).toLocaleString('en-IN')}
-                  </span>
-                  <span style={{ color: '#dc2626', fontSize: '0.76rem' }}>Press ENTER to Delete Instantly</span>
-                </div>
-              ) : liveSearchPreview.suggestions.length > 0 ? (
+              {liveSearchPreview.suggestions.length > 0 ? (
                 <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.45rem', padding: '0.38rem 0.65rem', fontSize: '0.76rem' }}>
                   <span style={{ fontWeight: '800', color: '#475569' }}>Quick Matches:</span>
                   {liveSearchPreview.suggestions.map((sb, i) => (
                     <button
                       key={`${sb.billRegisterNo}-${sb.invoiceNo}-${i}`}
                       type="button"
-                      onClick={() => executeQuickDelete(sb)}
+                      onClick={() => requestConfirmDelete(sb)}
                       style={{ padding: '0.2rem 0.55rem', borderRadius: '999px', border: '1px solid #93c5fd', backgroundColor: '#ffffff', color: '#1d4ed8', fontWeight: '800', fontSize: '0.75rem', cursor: 'pointer' }}
-                      title="Click to delete immediately"
+                      title="Click to confirm delete"
                     >
-                      {sb.invoiceNo} (₹{Math.round(Number(sb.amount ?? sb.invoiceAmount) || 0).toLocaleString('en-IN')})
+                      {sb.invoiceNo} ({formatRupeesFull(sb.amount ?? sb.invoiceAmount)})
                     </button>
                   ))}
                 </div>
@@ -456,15 +535,84 @@ export default function QuickDeleteModal({
             </div>
           )}
 
-          {/* 2-Step Keyboard Confirmation Banner */}
-          {confirmStage && lastDeletedInfo && (
+          {/* Stage 1: Delete Confirmation Card (Enter -> Permanent Delete | Esc -> Cancel) */}
+          {confirmStage === 'CONFIRM' && pendingConfirmBill && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.5rem',
+                backgroundColor: '#fffbeb',
+                border: '2px solid #f59e0b',
+                borderRadius: '0.55rem',
+                overflow: 'hidden',
+              }}
+            >
+              <div style={{ backgroundColor: '#fef3c7', padding: '0.42rem 0.85rem', borderBottom: '1px solid #fde68a', display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#b91c1c', fontWeight: '900', fontSize: '0.94rem' }}>
+                <Trash2 size={17} color="#dc2626" />
+                <span>Delete Confirmation</span>
+              </div>
+              <div style={{ padding: '0.2rem 0.9rem 0.7rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.84rem', color: '#0f172a' }}>
+                <div style={{ fontWeight: '800' }}>
+                  Company : {String(pendingConfirmBill.companyName || String(pendingConfirmBill.companyNameAndAddress || '').split(',')[0] || '').toUpperCase()} ({pendingConfirmBill.companyCode || selectedCompanyObj?.code || '—'})
+                </div>
+                <div style={{ fontWeight: '800', display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                  <span>Invoice No : <strong style={{ color: '#b91c1c' }}>{pendingConfirmBill.invoiceNo}</strong></span>
+                  <span style={{ color: '#94a3b8' }}>|</span>
+                  <span>Invoice Date : <strong style={{ color: '#15803d' }}>{formatInvoiceDateSlash(pendingConfirmBill.invoiceDate || pendingConfirmBill.receivedDate)}</strong></span>
+                  <span style={{ color: '#94a3b8' }}>|</span>
+                  <span>Invoice Amount : <strong style={{ color: '#1d4ed8' }}>{formatRupeesFull(pendingConfirmBill.amount ?? pendingConfirmBill.invoiceAmount)}</strong></span>
+                </div>
+                <div style={{ textAlign: 'center', fontWeight: '900', color: '#dc2626', fontSize: '0.9rem', marginTop: '0.15rem' }}>
+                  Do you want to permanently delete this bill?
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.65rem', marginTop: '0.25rem' }}>
+                  <button
+                    ref={confirmOkBtnRef}
+                    type="button"
+                    autoFocus
+                    disabled={isDeleting}
+                    onClick={() => executeQuickDelete(pendingConfirmBill)}
+                    style={{
+                      padding: '0.46rem 1.2rem',
+                      borderRadius: '0.42rem',
+                      border: 'none',
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      fontWeight: '900',
+                      fontSize: '0.88rem',
+                      cursor: isDeleting ? 'not-allowed' : 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {isDeleting ? 'Deleting…' : '✓ Yes – Delete (Enter)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => {
+                      setPendingConfirmBill(null);
+                      setConfirmStage(null);
+                      setTimeout(() => invoiceInputRef.current?.focus(), 25);
+                    }}
+                    style={{ padding: '0.46rem 1.1rem', borderRadius: '0.42rem', border: '1.5px solid #fca5a5', backgroundColor: '#ffffff', color: '#dc2626', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  >
+                    ✕ No – Cancel (Esc)
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Stage 2: Success Banner (Enter -> Next Invoice No.) */}
+          {confirmStage === 'SUCCESS' && lastDeletedInfo && (
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: '0.75rem',
-                backgroundColor: confirmStage === 'STEP_1' ? '#dcfce7' : '#d1fae5',
+                backgroundColor: '#dcfce7',
                 border: '2px solid #16a34a',
                 borderRadius: '0.55rem',
                 padding: '0.65rem 0.9rem',
@@ -474,12 +622,10 @@ export default function QuickDeleteModal({
                 <CheckCircle2 size={26} color="#16a34a" />
                 <div>
                   <div style={{ fontWeight: '900', fontSize: '0.98rem', color: '#14532d' }}>
-                    {confirmStage === 'STEP_1' ? 'Bill Deleted Successfully!' : 'Deleted Successfully!'}
+                    Bill Deleted Successfully!
                   </div>
                   <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#166534' }}>
-                    {confirmStage === 'STEP_1'
-                      ? `Company: ${lastDeletedInfo.companyName} | Invoice No: ${lastDeletedInfo.invoiceNo} (BR: ${lastDeletedInfo.billRegisterNo})`
-                      : `Audit Logged & Synced. Press ENTER to delete next Invoice Number.`}
+                    Company: {lastDeletedInfo.companyName} | Invoice No: {lastDeletedInfo.invoiceNo} (BR: {lastDeletedInfo.billRegisterNo})
                   </div>
                 </div>
               </div>
@@ -488,13 +634,10 @@ export default function QuickDeleteModal({
                 type="button"
                 autoFocus
                 onClick={() => {
-                  if (confirmStage === 'STEP_1') {
-                    setConfirmStage('STEP_2');
-                  } else {
-                    setConfirmStage(null);
-                    setInvoiceNumberPart('');
-                    setTimeout(() => invoiceInputRef.current?.focus(), 30);
-                  }
+                  setConfirmStage(null);
+                  setPendingConfirmBill(null);
+                  setInvoiceNumberPart('');
+                  setTimeout(() => invoiceInputRef.current?.focus(), 30);
                 }}
                 style={{
                   padding: '0.48rem 1.15rem',
@@ -508,7 +651,7 @@ export default function QuickDeleteModal({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {confirmStage === 'STEP_1' ? 'OK (Enter)' : 'Next Invoice (Enter)'}
+                OK (Enter)
               </button>
             </div>
           )}
@@ -520,33 +663,41 @@ export default function QuickDeleteModal({
               {selectedCompanyObj && <span>{selectedCompanyObj.code}</span>}
             </div>
             <div style={{ maxHeight: '175px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.77rem' }}>
                 <thead style={{ backgroundColor: '#f8fafc', position: 'sticky', top: 0 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'center' }}>Sl.No</th>
-                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'center' }}>Code</th>
-                    <th style={{ padding: '0.35rem 0.5rem', textAlign: 'left' }}>Company Name</th>
-                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'center' }}>Year</th>
-                    <th style={{ padding: '0.35rem 0.5rem', textAlign: 'left' }}>Invoice Number</th>
-                    <th style={{ padding: '0.35rem 0.5rem', textAlign: 'center' }}>Deleted On</th>
+                    <th style={{ padding: '0.35rem 0.35rem', textAlign: 'center' }}>Sl.No</th>
+                    <th style={{ padding: '0.35rem 0.35rem', textAlign: 'center' }}>Code</th>
+                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'left' }}>Company Name</th>
+                    <th style={{ padding: '0.35rem 0.35rem', textAlign: 'center' }}>Year</th>
+                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'center' }}>Invoice Number</th>
+                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'center' }}>Invoice Date</th>
+                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'right' }}>Invoice Amount</th>
+                    <th style={{ padding: '0.35rem 0.45rem', textAlign: 'center' }}>Deleted On</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sessionDeletedList.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ padding: '0.9rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                      <td colSpan={8} style={{ padding: '0.9rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
                         No bills deleted in this session yet. Type an Invoice Number and press ENTER.
                       </td>
                     </tr>
                   ) : (
                     sessionDeletedList.map((item, idx) => (
                       <tr key={`${item.billRegisterNo}-${item.invoiceNo}-${idx}`} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx === 0 ? '#fefce8' : '#ffffff' }}>
-                        <td style={{ padding: '0.32rem 0.45rem', textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
-                        <td style={{ padding: '0.32rem 0.45rem', textAlign: 'center', fontWeight: '800', color: '#3730a3' }}>{item.companyCode}</td>
-                        <td style={{ padding: '0.32rem 0.5rem', fontWeight: '700', color: '#0f172a' }}>{item.companyName}</td>
-                        <td style={{ padding: '0.32rem 0.45rem', textAlign: 'center', fontWeight: '700' }}>{item.year}</td>
-                        <td style={{ padding: '0.32rem 0.5rem', fontWeight: '900', color: '#b91c1c' }}>{item.invoiceNo}</td>
-                        <td style={{ padding: '0.32rem 0.5rem', textAlign: 'center', color: '#475569' }}>{item.deletedOn}</td>
+                        <td style={{ padding: '0.32rem 0.35rem', textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
+                        <td style={{ padding: '0.32rem 0.35rem', textAlign: 'center', fontWeight: '800', color: '#3730a3' }}>{item.companyCode}</td>
+                        <td style={{ padding: '0.32rem 0.45rem', fontWeight: '700', color: '#0f172a' }}>{item.companyName}</td>
+                        <td style={{ padding: '0.32rem 0.35rem', textAlign: 'center', fontWeight: '700' }}>{item.year}</td>
+                        <td style={{ padding: '0.32rem 0.45rem', textAlign: 'center', fontWeight: '900', color: '#b91c1c', whiteSpace: 'nowrap' }}>{item.invoiceNo}</td>
+                        <td style={{ padding: '0.32rem 0.4rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <span style={{ backgroundColor: '#dcfce7', color: '#14532d', padding: '0.15rem 0.45rem', borderRadius: '0.3rem', fontWeight: '800' }}>{item.invoiceDate}</span>
+                        </td>
+                        <td style={{ padding: '0.32rem 0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <span style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', padding: '0.15rem 0.45rem', borderRadius: '0.3rem', fontWeight: '900' }}>{formatRupeesFull(item.amount)}</span>
+                        </td>
+                        <td style={{ padding: '0.32rem 0.45rem', textAlign: 'center', color: '#475569', fontSize: '0.72rem' }}>{item.deletedOn}</td>
                       </tr>
                     ))
                   )}
@@ -556,9 +707,9 @@ export default function QuickDeleteModal({
           </div>
 
           {/* Footer Hint */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.45rem', padding: '0.42rem 0.75rem', fontSize: '0.78rem', fontWeight: '700', color: '#1e3a8a' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.45rem', padding: '0.42rem 0.75rem', fontSize: '0.76rem', fontWeight: '700', color: '#1e3a8a' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              <Info size={15} /> Enter next Invoice Number → ENTER → OK (Enter) → Deleted (Enter) → Repeat
+              <Info size={15} /> Invoice No. → Enter → Date &amp; Amount → Confirm (Enter) → Success (Enter) → Next Invoice No.
             </span>
             <button
               type="button"
