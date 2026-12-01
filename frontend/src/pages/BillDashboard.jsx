@@ -2738,6 +2738,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       }
 
       const savedRegNo = sqlJson.savedBillRegisterNo || finalBillNo;
+      // Auto Save newly entered bill directly into DB MASTER — Auto Save Registry (in alphabetical Company Name order, Status: Pending)
+      try {
+        autoSaveToDbMaster([{
+          billRegisterNo: savedRegNo,
+          companyCode: selectedMasterCode,
+          companyName: canonicalCompName,
+          companyNameAndAddress: combinedCompanyDetails,
+          invoiceNo: normalizedInvNo,
+          invoiceDate: cleanInvDateStr,
+          amount: wholeAmount,
+          assistantSection: 'Pending'
+        }]);
+      } catch (dbmErr) {}
+
       setSuccessMsg(`✅ Bill ${savedRegNo} (${normalizedInvNo} • ₹${wholeAmount.toLocaleString('en-IN')}) saved! Ready for next Invoice Date.`);
 
       // CONTINUOUS ENTRY AUTO-RESET:

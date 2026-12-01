@@ -103,32 +103,49 @@ const matchesBill = (dbRow, target) => {
   return (c1 && c2 && c1 === c2) || (n1 && n2 && n1 === n2);
 };
 
+const insertAlphabeticallyByCompany = (list, newRow) => {
+  const targetName = String(newRow.companyName || '').trim().toUpperCase();
+  let insertIdx = list.length;
+  for (let i = 0; i < list.length; i += 1) {
+    const rowName = String(list[i]?.companyName || '').trim().toUpperCase();
+    if (rowName.localeCompare(targetName) > 0) {
+      insertIdx = i;
+      break;
+    }
+  }
+  const copy = [...list];
+  copy.splice(insertIdx, 0, newRow);
+  return copy;
+};
+
 /**
- * Auto Save on Upload / Entry (inserts ONLY if not already in DB MASTER)
+ * Auto Save on Upload / Entry (inserts ONLY if not already in DB MASTER, in alphabetical Company Name order)
  */
 export const autoSaveToDbMaster = (newBills = []) => {
   if (!Array.isArray(newBills) || newBills.length === 0) return getDbMasterRecords();
-  const current = getDbMasterRecords();
+  let current = getDbMasterRecords();
   let added = 0;
 
   for (const b of newBills) {
     if (!b) continue;
     if (current.some((row) => matchesBill(row, b))) continue;
     const compName = String(b.companyName || String(b.companyNameAndAddress || '').split(',')[0] || 'UNKNOWN').trim().toUpperCase();
-    current.push({
+    const invDateDMY = formatDMY(b.invoiceDate);
+    const newRow = {
       slNo: current.length + 1,
       billRegisterNo: String(b.billRegisterNo || '').trim(),
       companyCode: String(b.companyCode || '—').trim().toUpperCase(),
       companyName: compName,
       invoiceNo: String(b.invoiceNo || '').trim(),
-      invoiceDate: formatDMY(b.invoiceDate),
+      invoiceDate: invDateDMY,
       invoiceAmount: Math.round(Number(b.amount || b.invoiceAmount) || 0),
       runningTotal: 0,
-      daysPending: 0,
-      assistantSection: String(b.assistantSection || 'Billing Entry'),
+      daysPending: calcDaysPendingFromDMY(invDateDMY, 0),
+      assistantSection: String(b.assistantSection || 'Pending'),
       status: 'Pending',
       forwardedDate: '',
-    });
+    };
+    current = insertAlphabeticallyByCompany(current, newRow);
     added += 1;
   }
 
@@ -236,12 +253,14 @@ export const updateInDbMaster = (originalBill = {}, updatedBill = {}) => {
 
 /**
  * PostgreSQL Source-of-Truth Reconcile:
- * Syncs edits from live PostgreSQL tables (a1, a4, new_bill_details) into existing DB MASTER rows
- * WITHOUT ever inserting duplicates or changing the existing bill count.
+ * 1. Syncs edits from live PostgreSQL tables (a1, a4, new_bill_details) into existing DB MASTER rows.
+ * 2. Auto-inserts any newly created live Billing Entry pending bills (pendingBills) into DB MASTER
+ *    in alphabetical Company Name order with Status = 'Pending' (NEVER duplicates).
+ * 3. If a Pending Billing Entry bill has been forwarded to B1/CMCHIS in PostgreSQL, updates Status = 'Forwarded' & Assistant Section.
  */
-export const reconcileDbMasterFromPostgres = (liveBills = []) => {
+export const reconcileDbMasterFromPostgres = (liveBills = [], livePendingBills = [], a1RegSet = new Set(), a4RegSet = new Set()) => {
   if (!Array.isArray(liveBills) || liveBills.length === 0) return getDbMasterRecords();
-  const current = getDbMasterRecords();
+  let current = getDbMasterRecords();
 
   const byReg = new Map();
   const byInvComp = new Map();
@@ -264,7 +283,7 @@ export const reconcileDbMasterFromPostgres = (liveBills = []) => {
 
   let changedCount = 0;
 
-  const next = current.map((row) => {
+  let next = current.map((row) => {
     const regKey = normReg(row.billRegisterNo);
     const invKey = normInv(row.invoiceNo);
     const compKey = normComp(row.companyName);
@@ -284,13 +303,26 @@ export const reconcileDbMasterFromPostgres = (liveBills = []) => {
       ? calcDaysPendingFromDMY(liveDate, row.daysPending)
       : row.daysPending;
 
+    // If a newly entered Billing Entry / Pending bill was forwarded to B1 or B4 CMCHIS, update its section & status
+    let nextSection = row.assistantSection;
+    let nextStatus = row.status;
+    let nextFwdDate = row.forwardedDate || '';
+    const isUnassigned = !nextSection || nextSection === 'Pending' || nextSection === 'Billing Entry';
+    if (isUnassigned && (a1RegSet.has(normReg(liveReg)) || a4RegSet.has(normReg(liveReg)))) {
+      nextSection = a4RegSet.has(normReg(liveReg)) ? 'B4 (CMCHIS)' : 'B1 (Assistant-1)';
+      nextStatus = 'Forwarded';
+      if (!nextFwdDate) nextFwdDate = formatNowDMYTime();
+    }
+
     const isChanged =
       liveReg !== row.billRegisterNo ||
       liveCode !== row.companyCode ||
       liveComp !== row.companyName ||
       liveInv !== row.invoiceNo ||
       liveDate !== row.invoiceDate ||
-      liveAmt !== (Number(row.invoiceAmount) || 0);
+      liveAmt !== (Number(row.invoiceAmount) || 0) ||
+      nextSection !== row.assistantSection ||
+      nextStatus !== row.status;
 
     if (!isChanged) return row;
     changedCount += 1;
@@ -304,8 +336,37 @@ export const reconcileDbMasterFromPostgres = (liveBills = []) => {
       invoiceDate: liveDate,
       invoiceAmount: liveAmt,
       daysPending: liveDays,
+      assistantSection: nextSection,
+      status: nextStatus,
+      forwardedDate: nextFwdDate,
     };
   });
+
+  // Auto-add any live newly-entered Billing Entry Pending Bills from PostgreSQL not yet in DB MASTER
+  if (Array.isArray(livePendingBills) && livePendingBills.length > 0) {
+    for (const pb of livePendingBills) {
+      if (!pb) continue;
+      if (next.some((row) => matchesBill(row, pb))) continue;
+      const compName = String(pb.companyName || String(pb.companyNameAndAddress || '').split(',')[0] || 'UNKNOWN').trim().toUpperCase();
+      const invDateDMY = formatDMY(pb.invoiceDate);
+      const newRow = {
+        slNo: next.length + 1,
+        billRegisterNo: String(pb.billRegisterNo || '').trim(),
+        companyCode: String(pb.companyCode || '—').trim().toUpperCase(),
+        companyName: compName,
+        invoiceNo: String(pb.invoiceNo || '').trim(),
+        invoiceDate: invDateDMY,
+        invoiceAmount: Math.round(Number(pb.amount || pb.invoiceAmount) || 0),
+        runningTotal: 0,
+        daysPending: calcDaysPendingFromDMY(invDateDMY, 0),
+        assistantSection: 'Pending',
+        status: 'Pending',
+        forwardedDate: '',
+      };
+      next = insertAlphabeticallyByCompany(next, newRow);
+      changedCount += 1;
+    }
+  }
 
   if (changedCount > 0) {
     return saveDbMasterRecords(next, 'POSTGRES_SYNCED', { changedCount });

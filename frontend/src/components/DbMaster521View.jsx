@@ -18,15 +18,19 @@ export default function DbMaster521View() {
       if (!res.ok) return;
       const data = await res.json();
       if (!data) return;
-      const liveBills = [
-        ...(Array.isArray(data.a1Bills) ? data.a1Bills : []),
-        ...(Array.isArray(data.a4Bills) ? data.a4Bills : []),
-        ...(Array.isArray(data.a1PaidBills) ? data.a1PaidBills : []),
-        ...(Array.isArray(data.a4PaidBills) ? data.a4PaidBills : []),
-        ...(Array.isArray(data.allMasterBills) ? data.allMasterBills : []),
-      ];
+      const a1Arr = Array.isArray(data.a1Bills) ? data.a1Bills : [];
+      const a4Arr = Array.isArray(data.a4Bills) ? data.a4Bills : [];
+      const a1PaidArr = Array.isArray(data.a1PaidBills) ? data.a1PaidBills : [];
+      const a4PaidArr = Array.isArray(data.a4PaidBills) ? data.a4PaidBills : [];
+      const pendingArr = Array.isArray(data.pendingBills) ? data.pendingBills : [];
+      const allMasterArr = Array.isArray(data.allMasterBills) ? data.allMasterBills : [];
+
+      const liveBills = [...a1Arr, ...a4Arr, ...a1PaidArr, ...a4PaidArr, ...pendingArr, ...allMasterArr];
+      const a1Regs = new Set([...a1Arr, ...a1PaidArr].map(b => String(b?.billRegisterNo || '').trim().toUpperCase()).filter(Boolean));
+      const a4Regs = new Set([...a4Arr, ...a4PaidArr].map(b => String(b?.billRegisterNo || '').trim().toUpperCase()).filter(Boolean));
+
       if (liveBills.length > 0) {
-        const reconciled = reconcileDbMasterFromPostgres(liveBills);
+        const reconciled = reconcileDbMasterFromPostgres(liveBills, pendingArr, a1Regs, a4Regs);
         setRecords(reconciled);
       }
     } catch (e) {}
@@ -50,7 +54,7 @@ export default function DbMaster521View() {
     try {
       billsBc = new BroadcastChannel('hospital_bills_sync');
       billsBc.onmessage = (ev) => {
-        if (ev?.data?.type === 'BILL_UPDATED') {
+        if (ev?.data?.type === 'BILL_UPDATED' || ev?.data?.type === 'BILLS_CREATED') {
           reloadRecords();
           syncFromPostgres();
         }
@@ -64,10 +68,16 @@ export default function DbMaster521View() {
     };
   }, [reloadRecords, syncFromPostgres]);
 
+  const isForwPending = (r) => {
+    const sec = String(r?.assistantSection || '').trim().toLowerCase();
+    return !sec || sec === 'pending' || sec === 'billing entry';
+  };
+
   const summary = useMemo(() => {
     const all = records;
     const b1 = all.filter((r) => String(r.assistantSection || '').includes('B1'));
     const b4 = all.filter((r) => String(r.assistantSection || '').includes('B4') || String(r.assistantSection || '').includes('CMCHIS'));
+    const forwPend = all.filter((r) => isForwPending(r));
     const fwd = all.filter((r) => String(r.status || '').toLowerCase() === 'forwarded');
     const pend = all.filter((r) => String(r.status || '').toLowerCase() !== 'forwarded');
     return {
@@ -77,8 +87,11 @@ export default function DbMaster521View() {
       b1Amount: b1.reduce((s, r) => s + (Number(r.invoiceAmount) || 0), 0),
       b4Count: b4.length,
       b4Amount: b4.reduce((s, r) => s + (Number(r.invoiceAmount) || 0), 0),
+      forwPendingCount: forwPend.length,
+      forwPendingAmount: forwPend.reduce((s, r) => s + (Number(r.invoiceAmount) || 0), 0),
       forwardedCount: fwd.length,
       pendingCount: pend.length,
+      pendingAmount: pend.reduce((s, r) => s + (Number(r.invoiceAmount) || 0), 0),
     };
   }, [records]);
 
@@ -87,6 +100,7 @@ export default function DbMaster521View() {
     return records.filter((r) => {
       if (sectionFilter === 'B1' && !String(r.assistantSection || '').includes('B1')) return false;
       if (sectionFilter === 'B4' && !(String(r.assistantSection || '').includes('B4') || String(r.assistantSection || '').includes('CMCHIS'))) return false;
+      if (sectionFilter === 'FORW_PENDING' && !isForwPending(r)) return false;
       if (sectionFilter === 'FORWARDED' && String(r.status || '').toLowerCase() !== 'forwarded') return false;
       if (sectionFilter === 'PENDING' && String(r.status || '').toLowerCase() === 'forwarded') return false;
       if (!q) return true;
@@ -179,8 +193,12 @@ export default function DbMaster521View() {
           <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#047857' }}>{summary.b4Count} • ₹{summary.b4Amount.toLocaleString('en-IN')}</div>
         </div>
         <div style={{ backgroundColor: '#f5f3ff', border: '1px solid #c4b5fd', borderLeft: '4px solid #7c3aed', borderRadius: '0.55rem', padding: '0.6rem 0.85rem' }}>
-          <div style={{ fontSize: '0.68rem', fontWeight: '800', color: '#5b21b6' }}>FORWARDED / PENDING</div>
-          <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#6d28d9' }}>{summary.forwardedCount} Fwd / {summary.pendingCount} Pend</div>
+          <div style={{ fontSize: '0.68rem', fontWeight: '800', color: '#5b21b6' }}>FORW-PENDING (TO BE FORWARDED)</div>
+          <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#6d28d9' }}>{summary.forwPendingCount} • ₹{summary.forwPendingAmount.toLocaleString('en-IN')}</div>
+        </div>
+        <div style={{ backgroundColor: '#fff7ed', border: '1px solid #fed7aa', borderLeft: '4px solid #ea580c', borderRadius: '0.55rem', padding: '0.6rem 0.85rem' }}>
+          <div style={{ fontSize: '0.68rem', fontWeight: '800', color: '#9a3412' }}>PENDING BILLS</div>
+          <div style={{ fontSize: '1.1rem', fontWeight: '900', color: '#c2410c' }}>{summary.pendingCount} • ₹{summary.pendingAmount.toLocaleString('en-IN')}</div>
         </div>
       </div>
 
@@ -200,7 +218,8 @@ export default function DbMaster521View() {
           {[
             { id: 'ALL', label: `All (${summary.totalCount})` },
             { id: 'B1', label: `B1 (${summary.b1Count})` },
-            { id: 'B4', label: `B4 CMCHIS (${summary.b4Count})` },
+            { id: 'B4', label: `B4 (${summary.b4Count})` },
+            { id: 'FORW_PENDING', label: `Forw-Pending (${summary.forwPendingCount})` },
             { id: 'FORWARDED', label: `Forwarded (${summary.forwardedCount})` },
             { id: 'PENDING', label: `Pending (${summary.pendingCount})` },
           ].map((btn) => (
@@ -242,7 +261,7 @@ export default function DbMaster521View() {
               <th style={{ padding: '0.55rem 0.55rem', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Invoice Amount (₹)</th>
               <th style={{ padding: '0.55rem 0.55rem', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Running Total (₹)</th>
               <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>No. of Days Pending</th>
-              <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Assistant Section</th>
+              <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Portal / Section (Receive Portal)</th>
               <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Status</th>
               <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center' }}>Forwarded Date</th>
             </tr>
@@ -257,8 +276,17 @@ export default function DbMaster521View() {
             ) : (
               filteredRows.map((r, idx) => {
                 const isFwd = String(r.status || '').toLowerCase() === 'forwarded';
+                const isUnforwardedPortal = isForwPending(r);
+                const portalLabel = isUnforwardedPortal ? 'Pending' : r.assistantSection;
+                const isB4 = String(r.assistantSection || '').includes('B4') || String(r.assistantSection || '').includes('CMCHIS');
                 return (
-                  <tr key={`${r.slNo}-${r.billRegisterNo}-${r.invoiceNo}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                  <tr
+                    key={`${r.slNo}-${r.billRegisterNo}-${r.invoiceNo}`}
+                    style={{
+                      backgroundColor: isUnforwardedPortal ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
+                      borderBottom: isUnforwardedPortal ? '1.5px solid #f59e0b' : '1px solid #e2e8f0'
+                    }}
+                  >
                     <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center', fontWeight: '700', color: '#475569' }}>{r.slNo}</td>
                     <td style={{ padding: '0.38rem 0.5rem', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>{r.billRegisterNo}</td>
                     <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center' }}>
@@ -282,15 +310,16 @@ export default function DbMaster521View() {
                       <span
                         style={{
                           display: 'inline-block',
-                          padding: '0.12rem 0.48rem',
+                          padding: '0.14rem 0.55rem',
                           borderRadius: '999px',
-                          fontSize: '0.7rem',
+                          fontSize: '0.72rem',
                           fontWeight: '800',
-                          backgroundColor: String(r.assistantSection || '').includes('B4') || String(r.assistantSection || '').includes('CMCHIS') ? '#d1fae5' : '#dbeafe',
-                          color: String(r.assistantSection || '').includes('B4') || String(r.assistantSection || '').includes('CMCHIS') ? '#065f46' : '#1e40af',
+                          backgroundColor: isUnforwardedPortal ? '#fee2e2' : (isB4 ? '#d1fae5' : '#dbeafe'),
+                          color: isUnforwardedPortal ? '#991b1b' : (isB4 ? '#065f46' : '#1e40af'),
+                          border: isUnforwardedPortal ? '1px solid #fca5a5' : 'none',
                         }}
                       >
-                        {r.assistantSection}
+                        {portalLabel}
                       </span>
                     </td>
                     <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center' }}>
