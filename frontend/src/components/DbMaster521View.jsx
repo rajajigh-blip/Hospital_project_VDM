@@ -1,12 +1,15 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { Database, Clock, Search, Download, ShieldCheck } from 'lucide-react';
+import { Database, Clock, Search, Download, ShieldCheck, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { getDbMasterRecords, reconcileDbMasterFromPostgres } from '../utils/dbMasterStore';
+import { getDbMasterRecords, reconcileDbMasterFromPostgres, deleteFromDbMaster } from '../utils/dbMasterStore';
 
 export default function DbMaster521View({ hideInnerBanner = false, onHeaderStatsChange = null }) {
   const [records, setRecords] = useState(() => getDbMasterRecords());
   const [searchTerm, setSearchTerm] = useState('');
   const [sectionFilter, setSectionFilter] = useState('ALL'); // 'ALL' | 'B1' | 'B4' | 'FORW_PENDING' | 'FORWARDED' | 'PENDING'
+  const [deleteTargetRow, setDeleteTargetRow] = useState(null);
+  const [isDeletingRow, setIsDeletingRow] = useState(false);
+  const [deleteNotice, setDeleteNotice] = useState(null); // { type: 'success' | 'error', text: string }
 
   const reloadRecords = useCallback(() => {
     setRecords(getDbMasterRecords());
@@ -54,7 +57,7 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
     try {
       billsBc = new BroadcastChannel('hospital_bills_sync');
       billsBc.onmessage = (ev) => {
-        if (ev?.data?.type === 'BILL_UPDATED' || ev?.data?.type === 'BILLS_CREATED') {
+        if (ev?.data?.type === 'BILL_UPDATED' || ev?.data?.type === 'BILLS_CREATED' || ev?.data?.type === 'BILLS_DELETED') {
           reloadRecords();
           syncFromPostgres();
         }
@@ -205,8 +208,97 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
     return () => window.removeEventListener('ghvdm_db_master_export_excel', onExportTrigger);
   }, [handleDownloadExcel]);
 
+  const handleConfirmDeleteRow = async () => {
+    if (!deleteTargetRow || isDeletingRow) return;
+    setIsDeletingRow(true);
+    setDeleteNotice(null);
+    const row = deleteTargetRow;
+    try {
+      // 1. Permanently delete from PostgreSQL (new_bill_details + a1 + a4 + idempotency) FIRST
+      const res = await fetch('/api/bills-workflow-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'DELETE_BILL_SYNC',
+          regNos: row.billRegisterNo ? [row.billRegisterNo] : [],
+          companyCode: row.companyCode || '',
+          companyName: row.companyName || '',
+          invoiceNo: row.invoiceNo || '',
+          deletedBy: 'Billing Entry DB Master'
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.success === false) {
+        setDeleteNotice({
+          type: 'error',
+          text: data?.message || 'Delete Failed! PostgreSQL database deletion could not be confirmed. Record was NOT removed.'
+        });
+        setDeleteTargetRow(null);
+        return;
+      }
+
+      // 2. ONLY after PostgreSQL confirms permanent deletion, remove from DB MASTER & recalculate totals
+      const { records: nextRecords } = deleteFromDbMaster([row]);
+      setRecords(nextRecords);
+      setDeleteTargetRow(null);
+
+      // 3. Broadcast across Billing Entry, B1 Assistant, and CMCHIS dashboards
+      try {
+        localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+        const billsBc = new BroadcastChannel('hospital_bills_sync');
+        billsBc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: row.billRegisterNo, invoiceNo: row.invoiceNo });
+        billsBc.close();
+        const syncBc = new BroadcastChannel('hospital_sync_channel');
+        syncBc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: row.billRegisterNo, invoiceNo: row.invoiceNo });
+        syncBc.close();
+      } catch (bcErr) {}
+
+      setDeleteNotice({
+        type: 'success',
+        text: `✅ Bill ${row.billRegisterNo} (Invoice: ${row.invoiceNo}) permanently deleted from PostgreSQL, DB MASTER, B1 & CMCHIS. Re-entry is now allowed.`
+      });
+    } catch (err) {
+      setDeleteNotice({
+        type: 'error',
+        text: 'Network error while deleting from PostgreSQL. Record was NOT removed. Please retry.'
+      });
+      setDeleteTargetRow(null);
+    } finally {
+      setIsDeletingRow(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', height: '100%', padding: hideInnerBanner ? '0.45rem 0.65rem' : '0.85rem 1rem', backgroundColor: '#f1f5f9', overflowY: 'auto' }}>
+      {deleteNotice && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            padding: '0.55rem 0.9rem',
+            borderRadius: '0.5rem',
+            backgroundColor: deleteNotice.type === 'success' ? '#dcfce7' : '#fee2e2',
+            border: `1.5px solid ${deleteNotice.type === 'success' ? '#22c55e' : '#ef4444'}`,
+            color: deleteNotice.type === 'success' ? '#14532d' : '#991b1b',
+            fontWeight: '800',
+            fontSize: '0.82rem'
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+            {deleteNotice.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+            {deleteNotice.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setDeleteNotice(null)}
+            style={{ border: 'none', background: 'transparent', fontWeight: '900', cursor: 'pointer', color: 'inherit', fontSize: '0.9rem' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {/* Header Banner (Hidden when merged into unified single-row top header) */}
       {!hideInnerBanner && (
       <div style={{ background: 'linear-gradient(135deg, #0f294a 0%, #1d4ed8 100%)', color: '#ffffff', borderRadius: '0.75rem', padding: '0.85rem 1.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', boxShadow: '0 4px 12px rgba(15, 41, 74, 0.2)' }}>
@@ -326,13 +418,14 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
               <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', color: '#fef08a' }}>No. of Days Pending ↓</th>
               <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Portal / Section (Receive Portal)</th>
               <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Status</th>
-              <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center' }}>Forwarded Date</th>
+              <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Forwarded Date</th>
+              <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center' }}>Action</th>
             </tr>
           </thead>
           <tbody>
             {filteredRows.length === 0 ? (
               <tr>
-                <td colSpan={12} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                <td colSpan={13} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
                   No matching records found in DB Master.
                 </td>
               </tr>
@@ -352,7 +445,7 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
                   <React.Fragment key={`${r.displaySlNo}-${r.billRegisterNo}-${r.invoiceNo}`}>
                     {showGroupHeader && (
                       <tr style={{ backgroundColor: '#e0edff', borderTop: '1.5px solid #93c5fd', borderBottom: '1px solid #bfdbfe' }}>
-                        <td colSpan={12} style={{ padding: '0.32rem 0.65rem', fontWeight: '900', fontSize: '0.78rem', color: '#0f294a' }}>
+                        <td colSpan={13} style={{ padding: '0.32rem 0.65rem', fontWeight: '900', fontSize: '0.78rem', color: '#0f294a' }}>
                           ▼ {r.companyCode} — {r.companyName} <span style={{ color: '#1d4ed8', fontWeight: '800', marginLeft: '0.35rem' }}>({groupCount} {groupCount === 1 ? 'Bill' : 'Bills'})</span>
                         </td>
                       </tr>
@@ -415,6 +508,28 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
                       <td style={{ padding: '0.38rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap', fontSize: '0.74rem', fontWeight: '700', color: isFwd ? '#166534' : '#94a3b8' }}>
                         {r.forwardedDate || '—'}
                       </td>
+                      <td style={{ padding: '0.35rem 0.45rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTargetRow(r)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                            padding: '0.26rem 0.55rem',
+                            backgroundColor: '#fee2e2',
+                            color: '#dc2626',
+                            border: '1px solid #fca5a5',
+                            borderRadius: '0.32rem',
+                            fontSize: '0.73rem',
+                            fontWeight: '800',
+                            cursor: 'pointer'
+                          }}
+                          title="Permanently Delete Bill from DB MASTER & PostgreSQL"
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </td>
                     </tr>
                   </React.Fragment>
                 );
@@ -432,6 +547,58 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
         </span>
         <span style={{ color: '#0f294a' }}>Showing {filteredRows.length} Bills • Grand Total: ₹{filteredAmount.toLocaleString('en-IN')}</span>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {deleteTargetRow && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100001,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div style={{ width: '100%', maxWidth: '450px', backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #dc2626', padding: '1.35rem', boxShadow: '0 20px 45px rgba(15, 23, 42, 0.3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#dc2626', fontWeight: '900', fontSize: '1.08rem', marginBottom: '0.65rem' }}>
+              <AlertTriangle size={22} />
+              <span>Confirm Permanent Delete</span>
+            </div>
+            <p style={{ margin: '0 0 0.85rem', fontSize: '0.88rem', color: '#334155', fontWeight: '600', lineHeight: 1.45 }}>
+              இந்த பதிவை <strong>PostgreSQL Database</strong>, <strong>DB MASTER</strong>, <strong>B1</strong> &amp; <strong>CMCHIS</strong> ஆகியவற்றிலிருந்து நிரந்தரமாக நீக்க வேண்டுமா?
+            </p>
+            <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.5rem', padding: '0.65rem 0.85rem', marginBottom: '1rem', fontSize: '0.84rem', color: '#7f1d1d', display: 'grid', rowGap: '0.25rem' }}>
+              <div><strong>Bill Register No:</strong> {deleteTargetRow.billRegisterNo}</div>
+              <div><strong>Company:</strong> {deleteTargetRow.companyCode} — {deleteTargetRow.companyName}</div>
+              <div><strong>Invoice No:</strong> {deleteTargetRow.invoiceNo}</div>
+              <div><strong>Invoice Amount:</strong> ₹{(Number(deleteTargetRow.invoiceAmount) || 0).toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+              <button
+                type="button"
+                disabled={isDeletingRow}
+                onClick={() => setDeleteTargetRow(null)}
+                style={{ padding: '0.5rem 1rem', borderRadius: '0.45rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#334155', fontWeight: '800', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingRow}
+                onClick={handleConfirmDeleteRow}
+                style={{ padding: '0.5rem 1.15rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: '900', cursor: isDeletingRow ? 'not-allowed' : 'pointer', opacity: isDeletingRow ? 0.7 : 1 }}
+              >
+                {isDeletingRow ? 'Deleting...' : 'Yes, Delete Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

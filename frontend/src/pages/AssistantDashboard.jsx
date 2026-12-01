@@ -10,7 +10,7 @@ import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
 import BillingDbBackupView from '../components/BillingDbBackupView';
 import B1DbMasterView from '../components/B1DbMasterView';
-import { updateInDbMaster } from '../utils/dbMasterStore';
+import { updateInDbMaster, deleteFromDbMaster } from '../utils/dbMasterStore';
 import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
@@ -7344,7 +7344,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             return true;
           };
 
-          // 1. Immediately remove from React state (Master Table, Pending, Paid, Batch History)
+          // 1. Primary Direct PostgreSQL Permanent Delete (/api/bills-workflow-sync DELETE_BILL_SYNC)
+          // NEVER hide from UI unless PostgreSQL confirms deletion!
+          const delIds = [bill.id].filter(Boolean);
+          const delRegs = Array.from(new Set([bill.billRegisterNo, displayNo].filter(Boolean)));
+          const sqlDelRes = await fetch('/api/bills-workflow-sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'DELETE_BILL_SYNC',
+              ids: delIds,
+              regNos: delRegs,
+              companyCode: bill.companyCode || '',
+              companyName: bill.companyName || bill.companyNameAndAddress || '',
+              invoiceNo: bill.invoiceNo || '',
+              deletedBy: assistantName || assistantType || 'Assistant'
+            })
+          });
+          const sqlDelData = await sqlDelRes.json().catch(() => ({}));
+          if (!sqlDelRes.ok || sqlDelData?.success === false) {
+            alert(sqlDelData?.message || 'Delete Failed! PostgreSQL database deletion was not confirmed. Record was NOT removed.');
+            return;
+          }
+
+          // 2. ONLY after PostgreSQL confirms permanent deletion, remove from React state & DB MASTER
           setBills(prev => prev.filter(keepFn));
           setAllBills(prev => prev.filter(keepFn));
           setPaidBills(prev => prev.filter(keepFn));
@@ -7367,16 +7390,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             return next;
           });
 
-          // 2. Purge from local caches so it never reappears after page refresh
+          // 3. Remove from DB MASTER — Auto Save Registry & broadcast across all dashboards
+          try {
+            deleteFromDbMaster([bill]);
+            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+            const billsBc = new BroadcastChannel('hospital_bills_sync');
+            billsBc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: bill.billRegisterNo, invoiceNo: bill.invoiceNo });
+            billsBc.close();
+          } catch (dbmErr) {}
+
+          // 4. Purge from local caches so it never reappears after page refresh
           const asstEndpoint = purgeFromLocalAssistantCaches(
             [bill.id].filter(Boolean),
             [bill.billRegisterNo].filter(Boolean),
             [bill.invoiceNo].filter(Boolean)
           );
 
-          // 3. Synchronize permanent deletion with SQL Database tables
-          const delIds = [bill.id].filter(Boolean);
-          const delRegs = Array.from(new Set([bill.billRegisterNo, displayNo].filter(Boolean)));
+          // 5. Background cleanup on legacy backend endpoints
           await Promise.allSettled([
             bill.id != null ? fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/${bill.id}`, { method: 'DELETE' }) : Promise.resolve(),
             fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
@@ -12099,28 +12129,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <>
                         <button
                           type="button"
-                          onClick={() => handlePushbackBills()}
-                          disabled={selectedBills.size === 0 || isReverseRouting}
-                          style={{
-                            backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#f1f5f9',
-                            color: selectedBills.size > 0 ? '#ffffff' : '#94a3b8',
-                            border: selectedBills.size > 0 ? '1.5px solid #b91c1c' : '1px solid #cbd5e1',
-                            padding: '0.38rem 0.85rem',
-                            borderRadius: '0.4rem',
-                            fontWeight: '800',
-                            fontSize: '0.8rem',
-                            cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.35rem'
-                          }}
-                          title="Pushback / Return selected bills to origin without deleting database records"
-                        >
-                          <RotateCcw size={14} />
-                          Pushback (Return) {selectedBills.size > 0 ? `(${selectedBills.size})` : ''}
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => handleForwardSelectedToNextLevel()}
                           disabled={selectedBills.size === 0 || isForwardingBulk}
                           style={{
@@ -12365,22 +12373,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                 title="View bill details"
                               >
                                 <Eye size={12} /> View
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openEditBillModal(bill)}
-                                style={{ padding: '0.32rem 0.55rem', fontSize: '0.76rem', backgroundColor: '#7c3aed', color: '#ffffff', border: '1px solid #6d28d9', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
-                                title="Edit bill entry"
-                              >
-                                <Edit2 size={12} /> Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handlePushbackBills(bill)}
-                                style={{ padding: '0.32rem 0.55rem', fontSize: '0.76rem', backgroundColor: '#fef9c3', color: '#854d0e', border: '1px solid #fde047', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
-                                title="Pushback bill to previous stage"
-                              >
-                                <RotateCcw size={12} /> Pushback
                               </button>
                             </>
                           )}

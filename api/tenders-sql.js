@@ -4536,16 +4536,20 @@ export default async function handler(req, res) {
         }
 
         // Synchronised Permanent Delete across Active Table & Central Master Table (new_bill_details + a1 + a4)
+        // Identifies by bill_register_no, id, OR (Company + Invoice No), removes permanently so re-entry is allowed immediately
         if (action === 'DELETE_BILL_SYNC') {
           const rawIds = Array.isArray(body.ids) ? body.ids.map(x => Number(x)).filter(n => !isNaN(n) && n > 0) : [];
           const rawRegNos = Array.isArray(body.regNos) ? body.regNos.map(x => String(x || '').trim().toUpperCase()).filter(Boolean) : [];
+          const targetInvNorm = body.invoiceNo ? normInvStrict(body.invoiceNo) : '';
+          const targetCompNorm = (body.companyName || body.companyNameAndAddress) ? normCompanyKey(body.companyName || body.companyNameAndAddress) : '';
           const deletedBy = String(body.deletedBy || 'Billing Entry Staff').trim();
 
-          if (rawIds.length === 0 && rawRegNos.length === 0) {
-            return res.status(400).json({ success: false, message: 'No bill ID or Register No provided for deletion.' });
+          if (rawIds.length === 0 && rawRegNos.length === 0 && !targetInvNorm) {
+            return res.status(400).json({ success: false, message: 'No bill ID, Register No, or Invoice No provided for deletion.' });
           }
 
           let deletedCount = 0;
+          let deletedRegArr = [];
           try {
             await db.query('BEGIN');
             const targetRegs = new Set(rawRegNos);
@@ -4562,15 +4566,37 @@ export default async function handler(req, res) {
                 if (r.bill_register_no) targetRegs.add(String(r.bill_register_no).trim().toUpperCase());
               });
             }
+            // Also resolve by Company + Invoice No if provided (ensures complete cross-table cleanup)
+            if (targetInvNorm) {
+              const invLookup = await db.query(
+                `SELECT bill_register_no, company_name_address, invoice_no FROM new_bill_details WHERE COALESCE(TRIM(invoice_no), '') <> ''
+                 UNION ALL
+                 SELECT bill_register_no, company_name_address, invoice_no FROM a1 WHERE COALESCE(TRIM(invoice_no), '') <> ''
+                 UNION ALL
+                 SELECT bill_register_no, company_name_address, invoice_no FROM a4 WHERE COALESCE(TRIM(invoice_no), '') <> ''`
+              );
+              (invLookup.rows || []).forEach(r => {
+                if (normInvStrict(r.invoice_no) !== targetInvNorm) return;
+                if (targetCompNorm && normCompanyKey(r.company_name_address) !== targetCompNorm) return;
+                if (r.bill_register_no) targetRegs.add(String(r.bill_register_no).trim().toUpperCase());
+              });
+            }
+
             const regArr = Array.from(targetRegs);
+            deletedRegArr = regArr;
             if (regArr.length > 0) {
               const dA1 = await db.query(`DELETE FROM a1 WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
               const dA4 = await db.query(`DELETE FROM a4 WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
               const dM = await db.query(`DELETE FROM new_bill_details WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
+              try {
+                await db.query(`DELETE FROM bill_save_idempotency WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
+              } catch (idemDelErr) {}
               deletedCount = Math.max(dM.rowCount || 0, dA1.rowCount || 0, dA4.rowCount || 0);
             } else if (rawIds.length > 0) {
               const dM = await db.query(`DELETE FROM new_bill_details WHERE id = ANY($1::bigint[])`, [rawIds]);
-              deletedCount = dM.rowCount || 0;
+              const dA1 = await db.query(`DELETE FROM a1 WHERE id = ANY($1::bigint[])`, [rawIds]);
+              const dA4 = await db.query(`DELETE FROM a4 WHERE id = ANY($1::bigint[])`, [rawIds]);
+              deletedCount = Math.max(dM.rowCount || 0, dA1.rowCount || 0, dA4.rowCount || 0);
             }
             await db.query('COMMIT');
           } catch (delErr) {
