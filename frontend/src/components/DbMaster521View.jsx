@@ -3,10 +3,10 @@ import { Database, Clock, Search, Download, ShieldCheck } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getDbMasterRecords, reconcileDbMasterFromPostgres } from '../utils/dbMasterStore';
 
-export default function DbMaster521View() {
+export default function DbMaster521View({ hideInnerBanner = false, onHeaderStatsChange = null }) {
   const [records, setRecords] = useState(() => getDbMasterRecords());
   const [searchTerm, setSearchTerm] = useState('');
-  const [sectionFilter, setSectionFilter] = useState('ALL'); // 'ALL' | 'B1' | 'B4' | 'FORWARDED' | 'PENDING'
+  const [sectionFilter, setSectionFilter] = useState('ALL'); // 'ALL' | 'B1' | 'B4' | 'FORW_PENDING' | 'FORWARDED' | 'PENDING'
 
   const reloadRecords = useCallback(() => {
     setRecords(getDbMasterRecords());
@@ -30,7 +30,7 @@ export default function DbMaster521View() {
       const a4Regs = new Set([...a4Arr, ...a4PaidArr].map(b => String(b?.billRegisterNo || '').trim().toUpperCase()).filter(Boolean));
 
       if (liveBills.length > 0) {
-        const reconciled = reconcileDbMasterFromPostgres(liveBills, pendingArr, a1Regs, a4Regs);
+        const reconciled = reconcileDbMasterFromPostgres(liveBills, pendingArr, a1Regs, a4Regs, a1Arr, a4Arr);
         setRecords(reconciled);
       }
     } catch (e) {}
@@ -95,9 +95,13 @@ export default function DbMaster521View() {
     };
   }, [records]);
 
-  const filteredRows = useMemo(() => {
+  // Final Sorting Rule:
+  // 1. Company Code-wise Grouping (alphabetical by Company Name, then Company Code)
+  // 2. Inside each Company Group: No. of Days Pending DESC (highest pending days first)
+  // 3. Tie-breaker: Invoice Number ASC (natural numeric ascending order)
+  const sortedFilteredRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return records.filter((r) => {
+    const filtered = records.filter((r) => {
       if (sectionFilter === 'B1' && !String(r.assistantSection || '').includes('B1')) return false;
       if (sectionFilter === 'B4' && !(String(r.assistantSection || '').includes('B4') || String(r.assistantSection || '').includes('CMCHIS'))) return false;
       if (sectionFilter === 'FORW_PENDING' && !isForwPending(r)) return false;
@@ -116,25 +120,66 @@ export default function DbMaster521View() {
         String(r.forwardedDate || '').toLowerCase().includes(q)
       );
     });
+
+    const sorted = [...filtered].sort((a, b) => {
+      const compA = String(a.companyName || '').trim().toUpperCase();
+      const compB = String(b.companyName || '').trim().toUpperCase();
+      if (compA !== compB) return compA.localeCompare(compB);
+
+      const codeA = String(a.companyCode || '').trim().toUpperCase();
+      const codeB = String(b.companyCode || '').trim().toUpperCase();
+      if (codeA !== codeB) return codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: 'base' });
+
+      const daysA = Number(a.daysPending) || 0;
+      const daysB = Number(b.daysPending) || 0;
+      if (daysB !== daysA) return daysB - daysA; // Descending
+
+      const invA = String(a.invoiceNo || '').trim();
+      const invB = String(b.invoiceNo || '').trim();
+      return invA.localeCompare(invB, undefined, { numeric: true, sensitivity: 'base' }); // Ascending
+    });
+
+    let running = 0;
+    return sorted.map((r, idx) => {
+      const amt = Number(r.invoiceAmount) || 0;
+      running += amt;
+      return {
+        ...r,
+        displaySlNo: idx + 1,
+        displayRunningTotal: running,
+      };
+    });
   }, [records, searchTerm, sectionFilter]);
+
+  const filteredRows = sortedFilteredRows;
+
+  // Group counts for Company Code-wise group headers
+  const companyGroupCounts = useMemo(() => {
+    const map = new Map();
+    for (const r of filteredRows) {
+      const key = `${String(r.companyCode || '').trim().toUpperCase()}__${String(r.companyName || '').trim().toUpperCase()}`;
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    return map;
+  }, [filteredRows]);
 
   const filteredAmount = useMemo(
     () => filteredRows.reduce((s, r) => s + (Number(r.invoiceAmount) || 0), 0),
     [filteredRows]
   );
 
-  const handleDownloadExcel = () => {
+  const handleDownloadExcel = useCallback(() => {
     const exportData = filteredRows.map((r) => ({
-      'Sl.No': r.slNo,
+      'Sl.No': r.displaySlNo,
       'Bill Register No': r.billRegisterNo,
       'Company Code': r.companyCode,
       'Company Name': r.companyName,
       'Invoice No': r.invoiceNo,
       'Invoice Date': r.invoiceDate,
       'Invoice Amount (₹)': r.invoiceAmount,
-      'Running Total (₹)': r.runningTotal,
+      'Running Total (₹)': r.displayRunningTotal,
       'No. of Days Pending': r.daysPending,
-      'Assistant Section': r.assistantSection,
+      'Portal / Section (Receive Portal)': isForwPending(r) ? 'Pending' : r.assistantSection,
       'Status': r.status,
       'Forwarded Date': r.forwardedDate || '—',
     }));
@@ -142,11 +187,28 @@ export default function DbMaster521View() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'DB_Master');
     XLSX.writeFile(wb, `DB_Master_${filteredRows.length}_Bills.xlsx`);
-  };
+  }, [filteredRows]);
+
+  useEffect(() => {
+    if (typeof onHeaderStatsChange === 'function') {
+      onHeaderStatsChange({
+        totalCount: summary.totalCount,
+        filteredCount: filteredRows.length,
+        totalAmount: summary.totalAmount,
+      });
+    }
+  }, [summary.totalCount, summary.totalAmount, filteredRows.length, onHeaderStatsChange]);
+
+  useEffect(() => {
+    const onExportTrigger = () => handleDownloadExcel();
+    window.addEventListener('ghvdm_db_master_export_excel', onExportTrigger);
+    return () => window.removeEventListener('ghvdm_db_master_export_excel', onExportTrigger);
+  }, [handleDownloadExcel]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', height: '100%', padding: '0.85rem 1rem', backgroundColor: '#f1f5f9', overflowY: 'auto' }}>
-      {/* Header Banner */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', height: '100%', padding: hideInnerBanner ? '0.45rem 0.65rem' : '0.85rem 1rem', backgroundColor: '#f1f5f9', overflowY: 'auto' }}>
+      {/* Header Banner (Hidden when merged into unified single-row top header) */}
+      {!hideInnerBanner && (
       <div style={{ background: 'linear-gradient(135deg, #0f294a 0%, #1d4ed8 100%)', color: '#ffffff', borderRadius: '0.75rem', padding: '0.85rem 1.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', boxShadow: '0 4px 12px rgba(15, 41, 74, 0.2)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <div style={{ position: 'relative', backgroundColor: 'rgba(255,255,255,0.16)', padding: '0.5rem', borderRadius: '0.55rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -173,6 +235,7 @@ export default function DbMaster521View() {
           <Download size={15} /> Download Excel ({filteredRows.length})
         </button>
       </div>
+      )}
 
       {/* KPI Summary Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.6rem' }}>
@@ -256,11 +319,11 @@ export default function DbMaster521View() {
               <th style={{ padding: '0.55rem 0.5rem', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Bill Register No</th>
               <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Company Code</th>
               <th style={{ padding: '0.55rem 0.55rem', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Company Name</th>
-              <th style={{ padding: '0.55rem 0.5rem', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Invoice No</th>
+              <th style={{ padding: '0.55rem 0.5rem', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Invoice No ↑</th>
               <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Invoice Date</th>
               <th style={{ padding: '0.55rem 0.55rem', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Invoice Amount (₹)</th>
               <th style={{ padding: '0.55rem 0.55rem', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Running Total (₹)</th>
-              <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>No. of Days Pending</th>
+              <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', color: '#fef08a' }}>No. of Days Pending ↓</th>
               <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Portal / Section (Receive Portal)</th>
               <th style={{ padding: '0.55rem 0.45rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)' }}>Status</th>
               <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center' }}>Forwarded Date</th>
@@ -279,67 +342,81 @@ export default function DbMaster521View() {
                 const isUnforwardedPortal = isForwPending(r);
                 const portalLabel = isUnforwardedPortal ? 'Pending' : r.assistantSection;
                 const isB4 = String(r.assistantSection || '').includes('B4') || String(r.assistantSection || '').includes('CMCHIS');
+                const groupKey = `${String(r.companyCode || '').trim().toUpperCase()}__${String(r.companyName || '').trim().toUpperCase()}`;
+                const prevGroupKey = idx > 0
+                  ? `${String(filteredRows[idx - 1].companyCode || '').trim().toUpperCase()}__${String(filteredRows[idx - 1].companyName || '').trim().toUpperCase()}`
+                  : null;
+                const showGroupHeader = groupKey !== prevGroupKey;
+                const groupCount = companyGroupCounts.get(groupKey) || 1;
                 return (
-                  <tr
-                    key={`${r.slNo}-${r.billRegisterNo}-${r.invoiceNo}`}
-                    style={{
-                      backgroundColor: isUnforwardedPortal ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
-                      borderBottom: isUnforwardedPortal ? '1.5px solid #f59e0b' : '1px solid #e2e8f0'
-                    }}
-                  >
-                    <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center', fontWeight: '700', color: '#475569' }}>{r.slNo}</td>
-                    <td style={{ padding: '0.38rem 0.5rem', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>{r.billRegisterNo}</td>
-                    <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center' }}>
-                      <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.1rem 0.42rem', borderRadius: '0.28rem', fontWeight: '800', fontSize: '0.73rem' }}>
-                        {r.companyCode}
-                      </span>
-                    </td>
-                    <td style={{ padding: '0.38rem 0.55rem', fontWeight: '700', color: '#1e293b' }}>{r.companyName}</td>
-                    <td style={{ padding: '0.38rem 0.5rem', fontWeight: '800', color: '#1d4ed8', whiteSpace: 'nowrap' }}>{r.invoiceNo}</td>
-                    <td style={{ padding: '0.38rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap', color: '#334155' }}>{r.invoiceDate}</td>
-                    <td style={{ padding: '0.38rem 0.55rem', textAlign: 'right', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                      ₹{(Number(r.invoiceAmount) || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td style={{ padding: '0.38rem 0.55rem', textAlign: 'right', fontWeight: '700', color: '#4338ca', whiteSpace: 'nowrap' }}>
-                      ₹{(Number(r.runningTotal) || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center', fontWeight: '800', color: r.daysPending > 300 ? '#b91c1c' : '#0f766e' }}>
-                      {r.daysPending}
-                    </td>
-                    <td style={{ padding: '0.38rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          padding: '0.14rem 0.55rem',
-                          borderRadius: '999px',
-                          fontSize: '0.72rem',
-                          fontWeight: '800',
-                          backgroundColor: isUnforwardedPortal ? '#fee2e2' : (isB4 ? '#d1fae5' : '#dbeafe'),
-                          color: isUnforwardedPortal ? '#991b1b' : (isB4 ? '#065f46' : '#1e40af'),
-                          border: isUnforwardedPortal ? '1px solid #fca5a5' : 'none',
-                        }}
-                      >
-                        {portalLabel}
-                      </span>
-                    </td>
-                    <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center' }}>
-                      <span
-                        style={{
-                          backgroundColor: isFwd ? '#dcfce7' : '#fef3c7',
-                          color: isFwd ? '#166534' : '#92400e',
-                          padding: '0.12rem 0.48rem',
-                          borderRadius: '0.3rem',
-                          fontSize: '0.7rem',
-                          fontWeight: '800',
-                        }}
-                      >
-                        {r.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: '0.38rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap', fontSize: '0.74rem', fontWeight: '700', color: isFwd ? '#166534' : '#94a3b8' }}>
-                      {r.forwardedDate || '—'}
-                    </td>
-                  </tr>
+                  <React.Fragment key={`${r.displaySlNo}-${r.billRegisterNo}-${r.invoiceNo}`}>
+                    {showGroupHeader && (
+                      <tr style={{ backgroundColor: '#e0edff', borderTop: '1.5px solid #93c5fd', borderBottom: '1px solid #bfdbfe' }}>
+                        <td colSpan={12} style={{ padding: '0.32rem 0.65rem', fontWeight: '900', fontSize: '0.78rem', color: '#0f294a' }}>
+                          ▼ {r.companyCode} — {r.companyName} <span style={{ color: '#1d4ed8', fontWeight: '800', marginLeft: '0.35rem' }}>({groupCount} {groupCount === 1 ? 'Bill' : 'Bills'})</span>
+                        </td>
+                      </tr>
+                    )}
+                    <tr
+                      style={{
+                        backgroundColor: isUnforwardedPortal ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
+                        borderBottom: isUnforwardedPortal ? '1.5px solid #f59e0b' : '1px solid #e2e8f0'
+                      }}
+                    >
+                      <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center', fontWeight: '700', color: '#475569' }}>{r.displaySlNo}</td>
+                      <td style={{ padding: '0.38rem 0.5rem', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>{r.billRegisterNo}</td>
+                      <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center' }}>
+                        <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', padding: '0.1rem 0.42rem', borderRadius: '0.28rem', fontWeight: '800', fontSize: '0.73rem' }}>
+                          {r.companyCode}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.38rem 0.55rem', fontWeight: '700', color: '#1e293b' }}>{r.companyName}</td>
+                      <td style={{ padding: '0.38rem 0.5rem', fontWeight: '800', color: '#1d4ed8', whiteSpace: 'nowrap' }}>{r.invoiceNo}</td>
+                      <td style={{ padding: '0.38rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap', color: '#334155' }}>{r.invoiceDate}</td>
+                      <td style={{ padding: '0.38rem 0.55rem', textAlign: 'right', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                        ₹{(Number(r.invoiceAmount) || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td style={{ padding: '0.38rem 0.55rem', textAlign: 'right', fontWeight: '700', color: '#4338ca', whiteSpace: 'nowrap' }}>
+                        ₹{(Number(r.displayRunningTotal) || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center', fontWeight: '800', color: r.daysPending > 300 ? '#b91c1c' : '#0f766e' }}>
+                        {r.daysPending}
+                      </td>
+                      <td style={{ padding: '0.38rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '0.14rem 0.55rem',
+                            borderRadius: '999px',
+                            fontSize: '0.72rem',
+                            fontWeight: '800',
+                            backgroundColor: isUnforwardedPortal ? '#fee2e2' : (isB4 ? '#d1fae5' : '#dbeafe'),
+                            color: isUnforwardedPortal ? '#991b1b' : (isB4 ? '#065f46' : '#1e40af'),
+                            border: isUnforwardedPortal ? '1px solid #fca5a5' : 'none',
+                          }}
+                        >
+                          {portalLabel}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.38rem 0.45rem', textAlign: 'center' }}>
+                        <span
+                          style={{
+                            backgroundColor: isFwd ? '#dcfce7' : '#fef3c7',
+                            color: isFwd ? '#166534' : '#92400e',
+                            padding: '0.12rem 0.48rem',
+                            borderRadius: '0.3rem',
+                            fontSize: '0.7rem',
+                            fontWeight: '800',
+                          }}
+                        >
+                          {r.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.38rem 0.5rem', textAlign: 'center', whiteSpace: 'nowrap', fontSize: '0.74rem', fontWeight: '700', color: isFwd ? '#166534' : '#94a3b8' }}>
+                        {r.forwardedDate || '—'}
+                      </td>
+                    </tr>
+                  </React.Fragment>
                 );
               })
             )}
@@ -347,12 +424,13 @@ export default function DbMaster521View() {
         </table>
       </div>
 
-      {/* Footer Verification Strip */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.45rem 0.85rem', fontSize: '0.76rem', fontWeight: '700', color: '#334155' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#15803d' }}>
-          <ShieldCheck size={15} /> DB MASTER (Auto Save) • {summary.totalCount} Records ({summary.forwardedCount} Forwarded, {summary.pendingCount} Pending)
+      {/* Footer Sorting Rule & Verification Strip */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '0.5rem', padding: '0.4rem 0.8rem', fontSize: '0.74rem', fontWeight: '800', color: '#78350f' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <span style={{ backgroundColor: '#dc2626', color: '#ffffff', padding: '0.1rem 0.45rem', borderRadius: '0.25rem', fontSize: '0.7rem' }}>Sorting Rule</span>
+          1. No. of Days Pending ↓ (Descending) • 2. Same Days → Invoice No ↑ (Ascending) • 3. Company Code-wise Grouping
         </span>
-        <span>Grand Total: ₹{summary.totalAmount.toLocaleString('en-IN')}</span>
+        <span style={{ color: '#0f294a' }}>Showing {filteredRows.length} Bills • Grand Total: ₹{filteredAmount.toLocaleString('en-IN')}</span>
       </div>
     </div>
   );

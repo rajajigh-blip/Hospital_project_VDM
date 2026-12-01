@@ -258,7 +258,14 @@ export const updateInDbMaster = (originalBill = {}, updatedBill = {}) => {
  *    in alphabetical Company Name order with Status = 'Pending' (NEVER duplicates).
  * 3. If a Pending Billing Entry bill has been forwarded to B1/CMCHIS in PostgreSQL, updates Status = 'Forwarded' & Assistant Section.
  */
-export const reconcileDbMasterFromPostgres = (liveBills = [], livePendingBills = [], a1RegSet = new Set(), a4RegSet = new Set()) => {
+export const reconcileDbMasterFromPostgres = (
+  liveBills = [],
+  livePendingBills = [],
+  a1RegSet = new Set(),
+  a4RegSet = new Set(),
+  liveA1Bills = [],
+  liveA4Bills = []
+) => {
   if (!Array.isArray(liveBills) || liveBills.length === 0) return getDbMasterRecords();
   let current = getDbMasterRecords();
 
@@ -341,6 +348,58 @@ export const reconcileDbMasterFromPostgres = (liveBills = [], livePendingBills =
       forwardedDate: nextFwdDate,
     };
   });
+
+  // Auto-add any live B1 (a1) bills from PostgreSQL missing in DB MASTER (ensures B1 Dashboard == DB MASTER B1 100%, ZERO duplicates)
+  if (Array.isArray(liveA1Bills) && liveA1Bills.length > 0) {
+    for (const b1 of liveA1Bills) {
+      if (!b1) continue;
+      if (next.some((row) => matchesBill(row, b1))) continue;
+      const compName = String(b1.companyName || String(b1.companyNameAndAddress || '').split(',')[0] || 'UNKNOWN').trim().toUpperCase();
+      const invDateDMY = formatDMY(b1.invoiceDate);
+      const newRow = {
+        slNo: next.length + 1,
+        billRegisterNo: String(b1.billRegisterNo || '').trim(),
+        companyCode: String(b1.companyCode || '—').trim().toUpperCase(),
+        companyName: compName,
+        invoiceNo: String(b1.invoiceNo || '').trim(),
+        invoiceDate: invDateDMY,
+        invoiceAmount: Math.round(Number(b1.amount || b1.invoiceAmount) || 0),
+        runningTotal: 0,
+        daysPending: calcDaysPendingFromDMY(invDateDMY, 0),
+        assistantSection: 'B1 (Assistant-1)',
+        status: 'Pending',
+        forwardedDate: '',
+      };
+      next = insertAlphabeticallyByCompany(next, newRow);
+      changedCount += 1;
+    }
+  }
+
+  // Auto-add any live B4 CMCHIS (a4) bills from PostgreSQL missing in DB MASTER (ensures CMCHIS == DB MASTER B4 100%, ZERO duplicates)
+  if (Array.isArray(liveA4Bills) && liveA4Bills.length > 0) {
+    for (const b4 of liveA4Bills) {
+      if (!b4) continue;
+      if (next.some((row) => matchesBill(row, b4))) continue;
+      const compName = String(b4.companyName || String(b4.companyNameAndAddress || '').split(',')[0] || 'UNKNOWN').trim().toUpperCase();
+      const invDateDMY = formatDMY(b4.invoiceDate);
+      const newRow = {
+        slNo: next.length + 1,
+        billRegisterNo: String(b4.billRegisterNo || '').trim(),
+        companyCode: String(b4.companyCode || '—').trim().toUpperCase(),
+        companyName: compName,
+        invoiceNo: String(b4.invoiceNo || '').trim(),
+        invoiceDate: invDateDMY,
+        invoiceAmount: Math.round(Number(b4.amount || b4.invoiceAmount) || 0),
+        runningTotal: 0,
+        daysPending: calcDaysPendingFromDMY(invDateDMY, 0),
+        assistantSection: 'B4 (CMCHIS)',
+        status: 'Pending',
+        forwardedDate: '',
+      };
+      next = insertAlphabeticallyByCompany(next, newRow);
+      changedCount += 1;
+    }
+  }
 
   // Auto-add any live newly-entered Billing Entry Pending Bills from PostgreSQL not yet in DB MASTER
   if (Array.isArray(livePendingBills) && livePendingBills.length > 0) {

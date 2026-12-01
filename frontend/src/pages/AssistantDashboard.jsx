@@ -9235,11 +9235,40 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
                 }}
               >
-                <div style={{ fontSize: '1.25rem' }}>⏳</div>
-                <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.length}</div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
-                </div>
+                <style>{`
+                  @keyframes ghvdmBallSpin {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                  }
+                `}</style>
+                {(!hasLoadedOnce || loading) ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <div
+                      style={{
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '50%',
+                        border: '3px solid #fde68a',
+                        borderTopColor: '#ca8a04',
+                        borderRightColor: '#eab308',
+                        animation: 'ghvdmBallSpin 0.8s linear infinite',
+                        flexShrink: 0
+                      }}
+                    />
+                    <div>
+                      <div style={{ fontSize: '0.96rem', fontWeight: '900', color: '#854d0e', lineHeight: 1.15 }}>Please Wait…</div>
+                      <div style={{ fontSize: '0.68rem', fontWeight: '700', color: '#a16207' }}>Pending Bills • Loading complete report data.</div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ fontSize: '1.25rem' }}>⏳</div>
+                    <div>
+                      <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#854d0e', lineHeight: 1 }}>{bills.length}</div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#ca8a04' }}>Pending Bills</div>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Pending Amount */}
@@ -9259,13 +9288,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   transform: activeTab === 'pending' ? 'scale(1.02)' : 'none'
                 }}
               >
-                <div style={{ fontSize: '1.25rem' }}>💰</div>
-                <div>
-                  <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
-                    ₹{Math.round(bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
+                {(!hasLoadedOnce || loading) ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <div
+                      style={{
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '50%',
+                        border: '3px solid #fecdd3',
+                        borderTopColor: '#e11d48',
+                        borderRightColor: '#f43f5e',
+                        animation: 'ghvdmBallSpin 0.8s linear infinite',
+                        flexShrink: 0
+                      }}
+                    />
+                    <div>
+                      <div style={{ fontSize: '0.96rem', fontWeight: '900', color: '#9f1239', lineHeight: 1.15 }}>Please Wait…</div>
+                      <div style={{ fontSize: '0.68rem', fontWeight: '700', color: '#be123c' }}>Pending Amount • Please do not refresh.</div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
-                </div>
+                ) : (
+                  <>
+                    <div style={{ fontSize: '1.25rem' }}>💰</div>
+                    <div>
+                      <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#9f1239', lineHeight: 1 }}>
+                        ₹{Math.round(bills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#e11d48' }}>Pending Amount</div>
+                    </div>
+                  </>
+                )}
               </div>
 
 
@@ -12017,11 +12069,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <FileText size={18} />
                   </div>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                       Pending Bills List
-                      <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.78rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '700' }}>
-                        {displayedFilteredBills.length}
-                      </span>
+                      {(!hasLoadedOnce || loading) ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#fef3c7', color: '#92400e', fontSize: '0.74rem', padding: '0.14rem 0.6rem', borderRadius: '9999px', fontWeight: '800', border: '1px solid #fcd34d' }}>
+                          <span style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid #fde68a', borderTopColor: '#b45309', display: 'inline-block', animation: 'ghvdmBallSpin 0.8s linear infinite' }} />
+                          Please Wait…
+                        </span>
+                      ) : (
+                        <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.78rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '700' }}>
+                          {displayedFilteredBills.length}
+                        </span>
+                      )}
                     </h3>
                   </div>
                 </div>

@@ -486,6 +486,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [invoiceDateError, setInvoiceDateError] = useState('');
   // Auto-hide Company Details summary card when cursor enters Invoice Date / No / Amount
   const [hideCompanyDetailsCard, setHideCompanyDetailsCard] = useState(false);
+  const [dbMasterHeaderStats, setDbMasterHeaderStats] = useState({ totalCount: 521, filteredCount: 521, totalAmount: 0 });
 
   // Edit Option Toggle (Default OFF: Only 1-5 shown)
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
@@ -4177,14 +4178,74 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       {/* Main Content */}
       <main className="bill-main-content" style={isUnifiedView ? { margin: 0, padding: 0 } : {}}>
-        <header className="bill-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: '3.4rem' }}>
+        <header
+          className="bill-topbar"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            minHeight: '44px',
+            height: '46px',
+            padding: '0 3.2rem 0 0.85rem',
+            gap: '0.6rem',
+            background: activeTab === 'DB_MASTER' ? 'linear-gradient(135deg, #0f294a 0%, #1d4ed8 100%)' : undefined,
+            color: activeTab === 'DB_MASTER' ? '#ffffff' : undefined,
+            borderBottom: activeTab === 'DB_MASTER' ? '1px solid #1e3a8a' : undefined
+          }}
+        >
           {isUnifiedView && onBackToDash && (
-            <button className="btn btn-outline" onClick={onBackToDash} style={{ marginRight: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
-              <ArrowLeft size={16} /> Back to Dashboard
+            <button className="btn btn-outline" onClick={onBackToDash} style={{ marginRight: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.32rem 0.75rem', fontSize: '0.82rem' }}>
+              <ArrowLeft size={15} /> Back
             </button>
           )}
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontWeight: '600', color: 'var(--text-light)', fontSize: '0.88rem' }}>Logged in as Billing Staff</span>
+          {activeTab === 'DB_MASTER' ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'nowrap', overflow: 'hidden', minWidth: 0 }}>
+              <span style={{ fontWeight: '900', fontSize: '0.9rem', color: '#ffffff', whiteSpace: 'nowrap' }}>
+                Government Hospital Virudhachalam
+              </span>
+              <span style={{ color: 'rgba(255,255,255,0.4)' }}>|</span>
+              <span style={{ fontWeight: '700', fontSize: '0.84rem', color: '#bfdbfe', whiteSpace: 'nowrap' }}>
+                Billing Entry
+              </span>
+              <span style={{ color: 'rgba(255,255,255,0.4)' }}>|</span>
+              <Database size={16} color="#93c5fd" style={{ flexShrink: 0 }} />
+              <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                DB MASTER — Auto Save Registry ({dbMasterHeaderStats.totalCount} Bills)
+              </span>
+              <span style={{ fontSize: '0.68rem', fontWeight: '900', backgroundColor: '#16a34a', color: '#ffffff', padding: '0.14rem 0.5rem', borderRadius: '999px', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                Auto Save • Status Synced
+              </span>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ fontWeight: '800', color: '#0f294a', fontSize: '0.9rem' }}>Government Hospital Virudhachalam</span>
+            </div>
+          )}
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.55rem', flexShrink: 0 }}>
+            {activeTab === 'DB_MASTER' ? (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('ghvdm_db_master_export_excel'))}
+                style={{
+                  padding: '0.32rem 0.78rem',
+                  borderRadius: '0.4rem',
+                  border: 'none',
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  fontWeight: '800',
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.32rem',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <Download size={14} /> Download Excel ({dbMasterHeaderStats.filteredCount})
+              </button>
+            ) : (
+              <span style={{ fontWeight: '600', color: 'var(--text-light)', fontSize: '0.84rem' }}>Logged in as Billing Staff</span>
+            )}
             <button
               type="button"
               onClick={handleLogout}
@@ -4192,19 +4253,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.38rem 0.9rem',
-                borderRadius: '0.45rem',
+                gap: '0.35rem',
+                padding: '0.3rem 0.75rem',
+                borderRadius: '0.4rem',
                 border: '1.5px solid #1e3a8a',
                 backgroundColor: '#ffffff',
                 color: '#1e3a8a',
                 fontWeight: '800',
-                fontSize: '0.84rem',
+                fontSize: '0.8rem',
                 cursor: 'pointer',
                 boxShadow: '0 1px 3px rgba(15, 23, 42, 0.1)',
+                whiteSpace: 'nowrap'
               }}
             >
-              <LogOut size={15} />
+              <LogOut size={14} />
               <span>Logout</span>
             </button>
           </div>
@@ -6393,7 +6455,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           {activeTab === 'DB_MASTER' && (
             <div style={{ flexGrow: 1, overflowY: 'auto' }}>
               <ErrorBoundary>
-                <DbMaster521View />
+                <DbMaster521View hideInnerBanner={true} onHeaderStatsChange={setDbMasterHeaderStats} />
               </ErrorBoundary>
             </div>
           )}
