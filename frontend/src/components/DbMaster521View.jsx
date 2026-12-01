@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Database, Clock, Search, Download, ShieldCheck, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getDbMasterRecords, reconcileDbMasterFromPostgres, deleteFromDbMaster } from '../utils/dbMasterStore';
+import QuickDeleteModal from './QuickDeleteModal';
 
 export default function DbMaster521View({ hideInnerBanner = false, onHeaderStatsChange = null }) {
   const [records, setRecords] = useState(() => getDbMasterRecords());
@@ -11,6 +12,7 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
   const [deleteTargetRows, setDeleteTargetRows] = useState(null); // array of rows to delete
   const [isDeletingRow, setIsDeletingRow] = useState(false);
   const [deleteNotice, setDeleteNotice] = useState(null); // { type: 'success' | 'error', text: string }
+  const [showQuickDeleteModal, setShowQuickDeleteModal] = useState(false);
 
   const getRowKey = (r) =>
     `${String(r?.billRegisterNo || '').trim().toUpperCase()}__${String(r?.invoiceNo || '').trim().toUpperCase()}`;
@@ -424,6 +426,26 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
               {btn.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setShowQuickDeleteModal(true)}
+            style={{
+              padding: '0.32rem 0.72rem',
+              borderRadius: '0.38rem',
+              border: '1.5px solid #dc2626',
+              backgroundColor: '#fef2f2',
+              color: '#b91c1c',
+              fontWeight: '900',
+              fontSize: '0.75rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.3rem',
+            }}
+            title="Quick Delete / Search Delete (Continuous Keyboard Delete)"
+          >
+            <Trash2 size={13} /> QUICK DELETE
+          </button>
           {selectedRowsList.length > 0 && (
             <button
               type="button"
@@ -675,6 +697,16 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
           </div>
         </div>
       )}
+      <QuickDeleteModal
+        isOpen={showQuickDeleteModal}
+        onClose={() => setShowQuickDeleteModal(false)}
+        liveBills={records}
+        deletedByLabel="DB MASTER"
+        onBillDeleted={() => {
+          reloadRecords();
+          syncFromPostgres();
+        }}
+      />
     </div>
   );
 }

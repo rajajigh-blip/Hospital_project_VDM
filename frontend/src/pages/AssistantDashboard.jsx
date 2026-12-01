@@ -10,6 +10,7 @@ import { ClearAllStepModal } from '../components/ClearAllStepModal';
 import MasterBillsView from './MasterBillsView';
 import BillingDbBackupView from '../components/BillingDbBackupView';
 import B1DbMasterView from '../components/B1DbMasterView';
+import QuickDeleteModal from '../components/QuickDeleteModal';
 import { updateInDbMaster, deleteFromDbMaster } from '../utils/dbMasterStore';
 import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
@@ -816,6 +817,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [editBillDuplicatePopup, setEditBillDuplicatePopup] = useState(null);
   const [editBillSaving, setEditBillSaving] = useState(false);
   const [editBillSuccessModalOpen, setEditBillSuccessModalOpen] = useState(false);
+  const [showQuickDeleteModal, setShowQuickDeleteModal] = useState(false);
 
   const normalizeDateForInput = (val) => {
     if (!val) return '';
@@ -8728,6 +8730,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               />
             )}
 
+            {canCreateBatch && (
+              <button
+                type="button"
+                onClick={() => setShowQuickDeleteModal(true)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.4rem 0.85rem',
+                  borderRadius: '0.4rem',
+                  border: '2px solid #dc2626',
+                  backgroundColor: '#fef2f2',
+                  color: '#b91c1c',
+                  cursor: 'pointer',
+                  fontWeight: '900',
+                  fontSize: '0.82rem',
+                  whiteSpace: 'nowrap'
+                }}
+                title="Company-wise Quick Delete (Keyboard Continuous Delete by Invoice Year & Number)"
+              >
+                <Trash2 size={15} /> QUICK DELETE
+              </button>
+            )}
+
             <button
               onClick={handleLogout}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #ef4444', backgroundColor: '#dc2626', color: '#ffffff', cursor: 'pointer', fontWeight: '700', fontSize: '0.9rem' }}
@@ -16253,6 +16279,29 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           </div>
         </div>
       )}
+      <QuickDeleteModal
+        isOpen={showQuickDeleteModal}
+        onClose={() => setShowQuickDeleteModal(false)}
+        liveBills={[...(bills || []), ...(paidBills || [])]}
+        deletedByLabel={assistantName || assistantType || 'Assistant'}
+        onBillDeleted={async (deletedBill) => {
+          const delRegU = String(deletedBill?.billRegisterNo || '').trim().toUpperCase();
+          const keepFn = (b) => {
+            if (!b) return false;
+            if (delRegU && b.billRegisterNo && String(b.billRegisterNo).trim().toUpperCase() === delRegU) return false;
+            if (deletedBill?.id != null && b.id != null && String(b.id) === String(deletedBill.id)) return false;
+            return true;
+          };
+          setBills(prev => prev.filter(keepFn));
+          setAllBills(prev => prev.filter(keepFn));
+          setPaidBills(prev => prev.filter(keepFn));
+          setForwardedBills(prev => prev.filter(keepFn));
+          setReceivedFilteredBills(prev => Array.isArray(prev) ? prev.filter(keepFn) : prev);
+          if (typeof fetchBills === 'function') {
+            await fetchBills(true);
+          }
+        }}
+      />
     </div>
   );
 };

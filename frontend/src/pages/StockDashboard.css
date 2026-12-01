@@ -45,8 +45,12 @@
 .stock-topbar .topbar-title {
   font-size: 0.96rem;
   font-weight: 900;
-  color: #0f294a;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0f294a 0%, #1d4ed8 100%);
+  padding: 0.28rem 0.85rem;
+  border-radius: 0.45rem;
   white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 41, 74, 0.2);
 }
 
 .stock-topbar button {
