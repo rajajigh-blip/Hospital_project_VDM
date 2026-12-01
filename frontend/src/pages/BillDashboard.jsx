@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check, Edit2, Pencil, Layers, Database } from 'lucide-react';
+import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLeft, BookOpen, X, Building2, Search, RefreshCw, ChevronLeft, ChevronRight, Clock, Download, Lock, ShieldCheck, Mail, FileSpreadsheet, Trash2, AlertCircle, AlertTriangle, CheckCircle, Info, Check, Edit2, Pencil, Layers, Database, Maximize2, Minimize2, Eye } from 'lucide-react';
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import CentralMasterTableView from '../components/CentralMasterTableView';
@@ -489,6 +489,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [hideCompanyDetailsCard, setHideCompanyDetailsCard] = useState(false);
   const [dbMasterHeaderStats, setDbMasterHeaderStats] = useState({ totalCount: 521, filteredCount: 521, totalAmount: 0 });
   const [dbMasterDupModalMatch, setDbMasterDupModalMatch] = useState(null);
+  const [isBillRegisterFullScreen, setIsBillRegisterFullScreen] = useState(false);
+  const [viewingBillDetails, setViewingBillDetails] = useState(null);
+
+  useEffect(() => {
+    if (!isBillRegisterFullScreen && !viewingBillDetails) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (viewingBillDetails) setViewingBillDetails(null);
+        else if (isBillRegisterFullScreen) setIsBillRegisterFullScreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isBillRegisterFullScreen, viewingBillDetails]);
 
   // Edit Option Toggle (Default OFF: Only 1-5 shown)
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
@@ -1129,11 +1143,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
   };
 
-  const handleBulkForward = async () => {
+  const handleBulkForward = async (explicitTarget = null) => {
     if (selectedBills.size === 0) return;
-    if (!bulkStockOfficer) {
+    const effectiveRoute = (typeof explicitTarget === 'string' && explicitTarget) ? explicitTarget : bulkStockOfficer;
+    if (!effectiveRoute) {
       alert("Please select B1 (Assistant-1) or CMCHIS (Assistant-4) to forward the selected bills.");
       return;
+    }
+    if (typeof explicitTarget === 'string' && explicitTarget && explicitTarget !== bulkStockOfficer) {
+      setBulkStockOfficer(explicitTarget);
     }
 
     setBulkForwarding(true);
@@ -1227,7 +1245,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const numericIds = selectedBillObjs.map(b => Number(b.id)).filter(n => !isNaN(n) && n > 0);
     const selectedRegNos = selectedBillObjs.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
 
-    const targetAssistant = bulkStockOfficer === 'CMCHIS' ? 'CMCHIS' : 'A1';
+    const targetAssistant = effectiveRoute === 'CMCHIS' ? 'CMCHIS' : 'A1';
     const targetTableKey = targetAssistant === 'CMCHIS' ? 'A4' : 'A1';
     const otherTableKey = targetTableKey === 'A1' ? 'A4' : 'A1';
     const targetDisplayName = targetAssistant === 'CMCHIS' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
@@ -2742,6 +2760,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         body: JSON.stringify({
           action: 'BULK_SYNC',
           idempotencyKey,
+          dbMasterValidated: true,
           bills: [directSqlBillPayload]
         })
       });
@@ -4247,7 +4266,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 DB MASTER — Auto Save Registry ({dbMasterHeaderStats.totalCount} Bills)
               </span>
               <span style={{ fontSize: '0.68rem', fontWeight: '900', backgroundColor: '#16a34a', color: '#ffffff', padding: '0.14rem 0.5rem', borderRadius: '999px', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                Auto Save • Status Synced
+                Independent Database
               </span>
             </div>
           ) : (
@@ -6061,17 +6080,63 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               {entryMode !== 'bulk' && (
               <div
                 className="bill-table-list-container"
-                style={{
-                  width: '100%',
-                  maxWidth: '100%',
-                  flex: '1 1 auto',
-                  minHeight: '360px'
-                }}
+                style={
+                  isBillRegisterFullScreen
+                    ? {
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 99990,
+                        width: '100vw',
+                        height: '100vh',
+                        maxWidth: '100vw',
+                        backgroundColor: '#ffffff',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        padding: 0,
+                        margin: 0,
+                        borderRadius: 0,
+                        overflow: 'hidden',
+                        boxShadow: 'none'
+                      }
+                    : {
+                        width: '100%',
+                        maxWidth: '100%',
+                        flex: '1 1 auto',
+                        minHeight: '360px'
+                      }
+                }
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexShrink: 0, flexWrap: 'wrap', gap: '0.6rem' }}>
+                <div
+                  style={
+                    isBillRegisterFullScreen
+                      ? {
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexShrink: 0,
+                          flexWrap: 'wrap',
+                          gap: '0.6rem',
+                          background: 'linear-gradient(135deg, #0f294a 0%, #1e3a8a 100%)',
+                          color: '#ffffff',
+                          padding: '0.65rem 1.1rem',
+                          boxShadow: '0 2px 8px rgba(15, 41, 74, 0.25)'
+                        }
+                      : {
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          marginBottom: '0.85rem',
+                          flexShrink: 0,
+                          flexWrap: 'wrap',
+                          gap: '0.6rem'
+                        }
+                  }
+                >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                    <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: '900', color: '#0f294a' }}>Bill Register – Recent Entries (Registered Bills)</h3>
-                    <div style={{ display: 'inline-flex', backgroundColor: '#e2e8f0', borderRadius: '0.45rem', padding: '0.16rem', gap: '0.16rem' }}>
+                    <h3 style={{ margin: 0, fontSize: isBillRegisterFullScreen ? '1.16rem' : '1.12rem', fontWeight: '900', color: isBillRegisterFullScreen ? '#ffffff' : '#0f294a' }}>
+                      Bill Register – Recent Entries (Registered Bills)
+                    </h3>
+                    <div style={{ display: 'inline-flex', backgroundColor: isBillRegisterFullScreen ? 'rgba(255,255,255,0.16)' : '#e2e8f0', borderRadius: '0.45rem', padding: '0.16rem', gap: '0.16rem' }}>
                       <button
                         type="button"
                         onClick={() => setRegisteredBillsViewMode('ACTIVE')}
@@ -6079,8 +6144,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           padding: '0.26rem 0.65rem',
                           borderRadius: '0.35rem',
                           border: 'none',
-                          backgroundColor: registeredBillsViewMode === 'ACTIVE' ? '#1e3a8a' : 'transparent',
-                          color: registeredBillsViewMode === 'ACTIVE' ? '#ffffff' : '#334155',
+                          backgroundColor: registeredBillsViewMode === 'ACTIVE' ? (isBillRegisterFullScreen ? '#ffffff' : '#1e3a8a') : 'transparent',
+                          color: registeredBillsViewMode === 'ACTIVE' ? (isBillRegisterFullScreen ? '#0f294a' : '#ffffff') : (isBillRegisterFullScreen ? '#e2e8f0' : '#334155'),
                           fontWeight: '800',
                           fontSize: '0.75rem',
                           cursor: 'pointer',
@@ -6095,8 +6160,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           padding: '0.26rem 0.65rem',
                           borderRadius: '0.35rem',
                           border: 'none',
-                          backgroundColor: registeredBillsViewMode === 'MERGED_MASTER' ? '#4338ca' : 'transparent',
-                          color: registeredBillsViewMode === 'MERGED_MASTER' ? '#ffffff' : '#334155',
+                          backgroundColor: registeredBillsViewMode === 'MERGED_MASTER' ? (isBillRegisterFullScreen ? '#ffffff' : '#4338ca') : 'transparent',
+                          color: registeredBillsViewMode === 'MERGED_MASTER' ? (isBillRegisterFullScreen ? '#0f294a' : '#ffffff') : (isBillRegisterFullScreen ? '#e2e8f0' : '#334155'),
                           fontWeight: '800',
                           fontSize: '0.75rem',
                           cursor: 'pointer',
@@ -6120,8 +6185,39 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     >
                       <RefreshCw className={loadingBills ? "spin-animation" : ""} size={17} />
                     </button>
+                    {isBillRegisterFullScreen && (
+                      <button
+                        type="button"
+                        onClick={() => setIsBillRegisterFullScreen(false)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.38rem',
+                          padding: '0.42rem 0.85rem',
+                          borderRadius: '0.45rem',
+                          border: '1.5px solid #fca5a5',
+                          backgroundColor: '#dc2626',
+                          color: '#ffffff',
+                          fontWeight: '900',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.2)'
+                        }}
+                        title="Exit Full Screen (Esc)"
+                      >
+                        <Minimize2 size={15} /> Exit Full Screen
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                <div
+                  style={
+                    isBillRegisterFullScreen
+                      ? { flex: '1 1 auto', display: 'flex', flexDirection: 'column', padding: '0.75rem 1rem', overflow: 'hidden', minHeight: 0 }
+                      : { display: 'flex', flexDirection: 'column', flex: '1 1 auto' }
+                  }
+                >
 
                 {registeredBillsViewMode === 'MERGED_MASTER' ? (
                   <CentralMasterTableView
@@ -6187,31 +6283,121 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   borderRadius: '0.5rem',
                   flexShrink: 0
                 }}>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', cursor: filteredBills.length > 0 ? 'pointer' : 'not-allowed', fontWeight: '800', fontSize: '0.88rem', color: '#1e293b', userSelect: 'none', margin: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={allFilteredSelected}
-                      disabled={filteredBills.length === 0}
-                      onChange={toggleSelectAll}
-                      style={{ width: '18px', height: '18px', cursor: filteredBills.length > 0 ? 'pointer' : 'not-allowed', accentColor: '#4f46e5' }}
-                    />
-                    <span>
-                      {billSearchTerm.trim()
-                        ? `Select All Filtered (${filteredBills.length})`
-                        : `Select All (${filteredBills.length})`}
-                    </span>
-                  </label>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', cursor: filteredBills.length > 0 ? 'pointer' : 'not-allowed', fontWeight: '800', fontSize: '0.88rem', color: '#1e293b', userSelect: 'none', margin: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        disabled={filteredBills.length === 0}
+                        onChange={toggleSelectAll}
+                        style={{ width: '18px', height: '18px', cursor: filteredBills.length > 0 ? 'pointer' : 'not-allowed', accentColor: '#4f46e5' }}
+                      />
+                      <span>
+                        {billSearchTerm.trim()
+                          ? `Select All Filtered (${filteredBills.length})`
+                          : `Select All (${filteredBills.length})`}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsBillRegisterFullScreen((prev) => !prev)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        padding: '0.36rem 0.85rem',
+                        borderRadius: '0.45rem',
+                        border: isBillRegisterFullScreen ? '1.5px solid #dc2626' : '1.5px solid #0f294a',
+                        backgroundColor: isBillRegisterFullScreen ? '#dc2626' : '#0f294a',
+                        color: '#ffffff',
+                        fontWeight: '900',
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                        boxShadow: '0 2px 5px rgba(15, 41, 74, 0.22)'
+                      }}
+                      title={isBillRegisterFullScreen ? 'Exit Full Screen (Esc)' : 'Open Table in Full Screen'}
+                    >
+                      {isBillRegisterFullScreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                      {isBillRegisterFullScreen ? 'Exit Full Screen' : 'Full Screen'}
+                    </button>
+                  </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      disabled={selectedBills.size === 0 || bulkForwarding || isDeleting}
+                      onClick={() => handleBulkForward('A1')}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.32rem',
+                        padding: '0.36rem 0.78rem',
+                        borderRadius: '0.42rem',
+                        border: 'none',
+                        backgroundColor: selectedBills.size > 0 ? '#2563eb' : '#94a3b8',
+                        color: '#ffffff',
+                        fontWeight: '800',
+                        fontSize: '0.78rem',
+                        cursor: (selectedBills.size === 0 || bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer',
+                        opacity: (selectedBills.size === 0 || bulkForwarding || isDeleting) ? 0.65 : 1,
+                        whiteSpace: 'nowrap',
+                        boxShadow: selectedBills.size > 0 ? '0 2px 5px rgba(37, 99, 235, 0.28)' : 'none'
+                      }}
+                      title="Forward Selected Bills to B1 (Assistant-1)"
+                    >
+                      📤 Forward to B1 (Assistant-1){selectedBills.size > 0 ? ` (${selectedBills.size})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedBills.size === 0 || bulkForwarding || isDeleting}
+                      onClick={() => handleBulkForward('CMCHIS')}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.32rem',
+                        padding: '0.36rem 0.78rem',
+                        borderRadius: '0.42rem',
+                        border: 'none',
+                        backgroundColor: selectedBills.size > 0 ? '#be185d' : '#94a3b8',
+                        color: '#ffffff',
+                        fontWeight: '800',
+                        fontSize: '0.78rem',
+                        cursor: (selectedBills.size === 0 || bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer',
+                        opacity: (selectedBills.size === 0 || bulkForwarding || isDeleting) ? 0.65 : 1,
+                        whiteSpace: 'nowrap',
+                        boxShadow: selectedBills.size > 0 ? '0 2px 5px rgba(190, 24, 93, 0.28)' : 'none'
+                      }}
+                      title="Forward Selected Bills to CMCHIS (Assistant-4)"
+                    >
+                      📤 Forward to CMCHIS{selectedBills.size > 0 ? ` (${selectedBills.size})` : ''}
+                    </button>
                     {selectedBills.size > 0 && (
                       <>
-                        <span style={{ backgroundColor: '#4f46e5', color: '#ffffff', padding: '0.22rem 0.65rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
-                          ✓ {selectedBills.size} Selected
-                        </span>
+                        <button
+                          type="button"
+                          onClick={handleDeleteSelected}
+                          disabled={bulkForwarding || isDeleting}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.28rem',
+                            padding: '0.34rem 0.7rem',
+                            borderRadius: '0.42rem',
+                            border: '1px solid #fca5a5',
+                            backgroundColor: '#fef2f2',
+                            color: '#dc2626',
+                            fontWeight: '800',
+                            fontSize: '0.78rem',
+                            cursor: (bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          <Trash2 size={13} /> Delete ({selectedBills.size})
+                        </button>
                         <button
                           type="button"
                           onClick={() => setSelectedBills(new Set())}
-                          style={{ backgroundColor: '#ffffff', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.35rem', padding: '0.22rem 0.6rem', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
+                          style={{ backgroundColor: '#ffffff', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.35rem', padding: '0.32rem 0.6rem', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
                         >
                           Deselect All
                         </button>
@@ -6320,11 +6506,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 )}
 
                 {/* Table Container */}
-                <div className="master-table-container">
+                <div
+                  className="master-table-container"
+                  style={isBillRegisterFullScreen ? { flex: '1 1 auto', overflow: 'auto', minHeight: 0, maxHeight: 'none', border: '1.5px solid #cbd5e1', borderRadius: '0.5rem' } : undefined}
+                >
                   <table className="master-table">
-                    <thead style={{ position: 'sticky', top: 0, zIndex: 5, backgroundColor: '#f8fafc' }}>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 5, backgroundColor: isBillRegisterFullScreen ? '#0f294a' : '#f8fafc', color: isBillRegisterFullScreen ? '#ffffff' : undefined }}>
                       <tr>
-                        <th style={{ width: '40px', padding: '0.5rem', textAlign: 'center', backgroundColor: '#f8fafc' }}>
+                        <th style={{ width: '40px', padding: '0.5rem', textAlign: 'center', backgroundColor: isBillRegisterFullScreen ? '#0f294a' : '#f8fafc', color: isBillRegisterFullScreen ? '#ffffff' : undefined }}>
                           <input 
                             type="checkbox" 
                             checked={allFilteredSelected} 
@@ -6333,30 +6522,29 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#4f46e5' }} 
                           />
                         </th>
-                        <th>Sl.No</th>
-                        <th>Bill Reg No</th>
-                        <th>Status-Rd Date</th>
-                        <th>Company Code</th>
-                        <th>Company Name</th>
-                        <th>GST Number</th>
-                        <th>Address</th>
-                        <th>Invoice No</th>
-                        <th>Invoice Date</th>
-                        <th>Invoice Amount (₹)</th>
-                        <th>Running Total (₹)</th>
-                        <th style={{ textAlign: 'center', width: '160px' }}>Actions</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Sl.No</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Bill Reg No</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Status / BR Date</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Company Code</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Company Name</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>GST Number</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Invoice No</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Invoice Date</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Invoice Amount (₹)</th>
+                        <th style={isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : undefined}>Running Total (₹)</th>
+                        <th style={{ textAlign: 'center', width: '155px', ...(isBillRegisterFullScreen ? { backgroundColor: '#0f294a', color: '#ffffff' } : {}) }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="13" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="12" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="13" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="12" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
@@ -6405,9 +6593,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <td style={{ fontSize: '0.8rem', fontFamily: 'monospace', fontWeight: '700', color: '#0f766e', whiteSpace: 'nowrap' }}>
                                 {compMaster.gstNumber || '—'}
                               </td>
-                              <td style={{ color: '#475569', maxWidth: '220px' }}>
-                                {compAddr}
-                              </td>
                               <td style={{ fontWeight: '500' }}>{b.invoiceNo || '—'}</td>
                               <td style={{ whiteSpace: 'nowrap' }}>{invDate}</td>
                               <td style={{ fontWeight: '600', color: '#0f172a', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -6418,6 +6603,40 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </td>
                               <td onClick={e => e.stopPropagation()} style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '0.4rem 0.5rem' }}>
                                 <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center', justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setViewingBillDetails({
+                                        ...b,
+                                        displayBillRegisterNo: formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id),
+                                        displayStatusRdDate: statusRdDate,
+                                        displayCompanyCode: compMaster.companyCode || '—',
+                                        displayCompanyName: compName,
+                                        displayGstNumber: compMaster.gstNumber || '—',
+                                        displayAddress: compAddr,
+                                        displayInvoiceDate: invDate,
+                                      });
+                                    }}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.25rem',
+                                      padding: '0.35rem 0.55rem',
+                                      backgroundColor: '#eff6ff',
+                                      color: '#1d4ed8',
+                                      border: '1px solid #bfdbfe',
+                                      borderRadius: '0.375rem',
+                                      fontSize: '0.75rem',
+                                      fontWeight: '700',
+                                      cursor: 'pointer',
+                                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                                    }}
+                                    title="View Full Address & Bill Details"
+                                  >
+                                    <Eye size={13} />
+                                    View
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={(e) => handleDeleteSingleBill(e, b)}
@@ -6451,6 +6670,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 </div>
                 </>
                 )}
+                </div>
               </div>
               )}
             </div>
@@ -6905,6 +7125,116 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         buttonText="Great!"
         onClose={handleBulkSuccessGreatClick}
       />
+
+      {/* View Full Bill Details & Full Address Modal */}
+      {viewingBillDetails && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setViewingBillDetails(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100005,
+            backgroundColor: 'rgba(15, 23, 42, 0.58)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '580px',
+              backgroundColor: '#ffffff',
+              borderRadius: '0.85rem',
+              border: '2px solid #1e3a8a',
+              boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)',
+              overflow: 'hidden'
+            }}
+          >
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0f294a 0%, #1d4ed8 100%)',
+                color: '#ffffff',
+                padding: '0.75rem 1.1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '900', fontSize: '1.02rem' }}>
+                <Eye size={19} />
+                <span>Bill Details — {viewingBillDetails.displayBillRegisterNo}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingBillDetails(null)}
+                style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#ffffff', borderRadius: '0.35rem', padding: '0.25rem 0.45rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                title="Close (Esc)"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ padding: '1rem 1.2rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.65rem', fontSize: '0.84rem' }}>
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#64748b' }}>BILL REGISTER NO</div>
+                <div style={{ fontWeight: '900', color: '#0f172a', marginTop: '0.15rem' }}>{viewingBillDetails.displayBillRegisterNo}</div>
+              </div>
+              <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#1e40af' }}>STATUS / BR DATE</div>
+                <div style={{ fontWeight: '900', color: '#1e3a8a', marginTop: '0.15rem', fontFamily: 'monospace' }}>{viewingBillDetails.displayStatusRdDate}</div>
+              </div>
+              <div style={{ backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#3730a3' }}>COMPANY CODE</div>
+                <div style={{ fontWeight: '900', color: '#312e81', marginTop: '0.15rem', fontFamily: 'monospace' }}>{viewingBillDetails.displayCompanyCode}</div>
+              </div>
+              <div style={{ backgroundColor: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#0f766e' }}>GST NUMBER</div>
+                <div style={{ fontWeight: '900', color: '#115e59', marginTop: '0.15rem', fontFamily: 'monospace' }}>{viewingBillDetails.displayGstNumber}</div>
+              </div>
+              <div style={{ gridColumn: '1 / -1', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.45rem', padding: '0.6rem 0.8rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#64748b' }}>COMPANY NAME</div>
+                <div style={{ fontWeight: '900', color: '#0f172a', marginTop: '0.15rem', fontSize: '0.92rem' }}>{viewingBillDetails.displayCompanyName}</div>
+              </div>
+              <div style={{ gridColumn: '1 / -1', backgroundColor: '#fffbeb', border: '1.5px solid #fcd34d', borderRadius: '0.45rem', padding: '0.65rem 0.8rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '900', color: '#92400e' }}>FULL ADDRESS / முழு முகவரி</div>
+                <div style={{ fontWeight: '700', color: '#451a03', marginTop: '0.2rem', lineHeight: 1.45 }}>{viewingBillDetails.displayAddress || '—'}</div>
+              </div>
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#64748b' }}>INVOICE NUMBER</div>
+                <div style={{ fontWeight: '900', color: '#1d4ed8', marginTop: '0.15rem' }}>{viewingBillDetails.invoiceNo || '—'}</div>
+              </div>
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#64748b' }}>INVOICE DATE</div>
+                <div style={{ fontWeight: '800', color: '#0f172a', marginTop: '0.15rem' }}>{viewingBillDetails.displayInvoiceDate}</div>
+              </div>
+              <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#065f46' }}>INVOICE AMOUNT (₹)</div>
+                <div style={{ fontWeight: '900', color: '#047857', marginTop: '0.15rem', fontSize: '0.98rem' }}>
+                  ₹{(parseFloat(viewingBillDetails.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.45rem', padding: '0.55rem 0.75rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#64748b' }}>SUPPLY ORDER NO</div>
+                <div style={{ fontWeight: '700', color: '#0f172a', marginTop: '0.15rem' }}>{viewingBillDetails.supplyOrderNo || '—'}</div>
+              </div>
+            </div>
+            <div style={{ padding: '0.7rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setViewingBillDetails(null)}
+                style={{ padding: '0.45rem 1.15rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: '800', cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Hospital Live Pipeline Report Modal */}
       <LiveReportModal

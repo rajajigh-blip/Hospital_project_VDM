@@ -4199,13 +4199,14 @@ export default async function handler(req, res) {
               }
             }
 
+            const skipCrossDbDupCheck = body.dbMasterValidated === true;
             for (const pb of uploadedBills) {
               if (!pb) continue;
               const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
               const cleanInv = String(pb.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-');
               const cKey = normCompanyKey(compAddr);
               const iKey = normInvStrict(cleanInv);
-              if (cKey && iKey) {
+              if (!skipCrossDbDupCheck && cKey && iKey) {
                 const comboKey = `${cKey}|${iKey}`;
                 if (existingCompInvMap.has(comboKey)) {
                   skippedDuplicates += 1;
@@ -4566,8 +4567,8 @@ export default async function handler(req, res) {
                 if (r.bill_register_no) targetRegs.add(String(r.bill_register_no).trim().toUpperCase());
               });
             }
-            // Also resolve by Company + Invoice No if provided (ensures complete cross-table cleanup)
-            if (targetInvNorm) {
+            // Also resolve by Company + Invoice No ONLY if regNos was not already supplied (keeps fastMode < 150ms)
+            if (targetInvNorm && targetRegs.size === 0) {
               const invLookup = await db.query(
                 `SELECT bill_register_no, company_name_address, invoice_no FROM new_bill_details WHERE COALESCE(TRIM(invoice_no), '') <> ''
                  UNION ALL
@@ -4602,6 +4603,16 @@ export default async function handler(req, res) {
           } catch (delErr) {
             await db.query('ROLLBACK').catch(() => {});
             throw delErr;
+          }
+
+          // Fast Mode (Quick Delete): skip heavy 6-table full state hydration -> responds in < 150ms!
+          if (body.fastMode === true) {
+            return res.status(200).json({
+              success: true,
+              deletedCount,
+              deletedRegNos: deletedRegArr,
+              message: `${deletedCount} bill(s) permanently deleted.`
+            });
           }
 
           const state = await fetchSynchronizedBillState();

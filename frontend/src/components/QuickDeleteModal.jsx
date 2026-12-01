@@ -18,6 +18,7 @@ export default function QuickDeleteModal({
   onClose,
   liveBills = [],
   deletedByLabel = 'Assistant',
+  dbMasterOnly = false,
   onBillDeleted = null,
 }) {
   const [selectedCompanyKey, setSelectedCompanyKey] = useState('');
@@ -128,77 +129,111 @@ export default function QuickDeleteModal({
     return `${selectedYear}-${clean}`;
   };
 
-  const executeQuickDelete = async () => {
+  // Instant 0ms Live Search Preview as user types Invoice Number
+  const liveSearchPreview = useMemo(() => {
+    const raw = String(invoiceNumberPart || '').trim();
+    if (!raw) return { exact: null, suggestions: [] };
+    const full = buildFullInvoiceNo(raw);
+    const fullNorm = normInv(full);
+    const rawNorm = normInv(raw);
+    const exactList = [];
+    const partialList = [];
+    for (const b of liveBills || []) {
+      if (!b) continue;
+      if (selectedCompanyKey) {
+        const bCompKey = normComp(b.companyName || b.companyNameAndAddress);
+        if (bCompKey !== selectedCompanyKey) continue;
+      }
+      const invN = normInv(b.invoiceNo);
+      if (!invN) continue;
+      if (invN === fullNorm) {
+        exactList.push(b);
+      } else if (invN.startsWith(fullNorm) || (rawNorm.length >= 2 && invN.includes(rawNorm))) {
+        if (partialList.length < 5) partialList.push(b);
+      }
+    }
+    return { exact: exactList[0] || null, exactCount: exactList.length, suggestions: partialList };
+  }, [invoiceNumberPart, selectedYear, selectedCompanyKey, liveBills]);
+
+  const executeQuickDelete = async (overrideBill = null) => {
     if (isDeleting || confirmStage) return;
     setErrorMsg('');
-    const fullInvoiceNo = buildFullInvoiceNo(invoiceNumberPart);
+    const fullInvoiceNo = overrideBill ? String(overrideBill.invoiceNo || '').trim() : buildFullInvoiceNo(invoiceNumberPart);
     if (!fullInvoiceNo || fullInvoiceNo === `${selectedYear}-`) {
       setErrorMsg('Please enter an Invoice Number to delete.');
       invoiceInputRef.current?.focus();
       return;
     }
 
-    const targetInvNorm = normInv(fullInvoiceNo);
-    const matches = (liveBills || []).filter((b) => {
-      if (!b) return false;
-      if (normInv(b.invoiceNo) !== targetInvNorm) return false;
-      if (selectedCompanyKey) {
-        const bCompKey = normComp(b.companyName || b.companyNameAndAddress);
-        if (bCompKey !== selectedCompanyKey) return false;
-      }
-      return true;
-    });
-
-    if (matches.length === 0) {
-      setErrorMsg(
-        `⚠️ Invoice "${fullInvoiceNo}"${selectedCompanyObj ? ` (${selectedCompanyObj.name})` : ''} not found in live bills. Delete cancelled.`
-      );
-      invoiceInputRef.current?.focus();
-      invoiceInputRef.current?.select();
-      return;
-    }
-
-    if (matches.length > 1 && !selectedCompanyKey) {
-      setErrorMsg(
-        `⚠️ Multiple companies have Invoice "${fullInvoiceNo}". Please select the exact Company Name above first.`
-      );
-      return;
-    }
-
-    const targetBill = matches[0];
-    setIsDeleting(true);
-    try {
-      const res = await fetch('/api/bills-workflow-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'DELETE_BILL_SYNC',
-          ids: targetBill.id != null ? [targetBill.id] : [],
-          regNos: targetBill.billRegisterNo ? [targetBill.billRegisterNo] : [],
-          companyCode: targetBill.companyCode || selectedCompanyObj?.code || '',
-          companyName: targetBill.companyName || targetBill.companyNameAndAddress || selectedCompanyObj?.name || '',
-          invoiceNo: targetBill.invoiceNo || fullInvoiceNo,
-          deletedBy: `${deletedByLabel} (Quick Delete)`,
-        }),
+    let targetBill = overrideBill;
+    if (!targetBill) {
+      const targetInvNorm = normInv(fullInvoiceNo);
+      const matches = (liveBills || []).filter((b) => {
+        if (!b) return false;
+        if (normInv(b.invoiceNo) !== targetInvNorm) return false;
+        if (selectedCompanyKey) {
+          const bCompKey = normComp(b.companyName || b.companyNameAndAddress);
+          if (bCompKey !== selectedCompanyKey) return false;
+        }
+        return true;
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.success === false) {
-        setErrorMsg(data?.message || 'Delete Failed! PostgreSQL deletion could not be confirmed.');
+
+      if (matches.length === 0) {
+        setErrorMsg(
+          `⚠️ Invoice "${fullInvoiceNo}"${selectedCompanyObj ? ` (${selectedCompanyObj.name})` : ''} not found in live bills. Delete cancelled.`
+        );
         invoiceInputRef.current?.focus();
+        invoiceInputRef.current?.select();
         return;
       }
 
-      // Sync removal in DB MASTER & Broadcast across all tabs
-      try {
+      if (matches.length > 1 && !selectedCompanyKey) {
+        setErrorMsg(
+          `⚠️ Multiple companies have Invoice "${fullInvoiceNo}". Please select the exact Company Name above first.`
+        );
+        return;
+      }
+      targetBill = matches[0];
+    }
+
+    setIsDeleting(true);
+    try {
+      if (dbMasterOnly) {
+        // STRICT DATABASE SEPARATION: Delete ONLY from independent DB MASTER — NEVER touch B1 / CMCHIS / PostgreSQL
         deleteFromDbMaster([targetBill]);
-        localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
-        const bc = new BroadcastChannel('hospital_bills_sync');
-        bc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: targetBill.billRegisterNo, invoiceNo: targetBill.invoiceNo });
-        bc.close();
-        const sc = new BroadcastChannel('hospital_sync_channel');
-        sc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: targetBill.billRegisterNo, invoiceNo: targetBill.invoiceNo });
-        sc.close();
-      } catch (bcErr) {}
+      } else {
+        const res = await fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'DELETE_BILL_SYNC',
+            fastMode: true,
+            ids: targetBill.id != null ? [targetBill.id] : [],
+            regNos: targetBill.billRegisterNo ? [targetBill.billRegisterNo] : [],
+            companyCode: targetBill.companyCode || selectedCompanyObj?.code || '',
+            companyName: targetBill.companyName || targetBill.companyNameAndAddress || selectedCompanyObj?.name || '',
+            invoiceNo: targetBill.invoiceNo || fullInvoiceNo,
+            deletedBy: `${deletedByLabel} (Quick Delete)`,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data?.success === false) {
+          setErrorMsg(data?.message || 'Delete Failed! PostgreSQL deletion could not be confirmed.');
+          invoiceInputRef.current?.focus();
+          return;
+        }
+
+        // Broadcast across B1/CMCHIS tabs (DO NOT touch DB MASTER — strict database separation)
+        try {
+          localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+          const bc = new BroadcastChannel('hospital_bills_sync');
+          bc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: targetBill.billRegisterNo, invoiceNo: targetBill.invoiceNo });
+          bc.close();
+          const sc = new BroadcastChannel('hospital_sync_channel');
+          sc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: targetBill.billRegisterNo, invoiceNo: targetBill.invoiceNo });
+          sc.close();
+        } catch (bcErr) {}
+      }
 
       const deletedRecord = {
         billRegisterNo: targetBill.billRegisterNo || '—',
@@ -269,7 +304,7 @@ export default function QuickDeleteModal({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: '900', fontSize: '1.04rem' }}>
             <Trash2 size={20} color="#fecaca" />
-            <span>Company-wise Quick Delete (Invoice / Voucher)</span>
+            <span>{dbMasterOnly ? 'DB MASTER Quick Delete (Independent DB Only)' : 'Company-wise Quick Delete (Invoice / Voucher)'}</span>
           </div>
           <button
             type="button"
@@ -379,6 +414,39 @@ export default function QuickDeleteModal({
               {isDeleting ? 'Deleting…' : 'Press ENTER to Delete'}
             </button>
           </div>
+
+          {/* Instant 0ms Live Search Match Preview & Quick-Pick Suggestions */}
+          {!confirmStage && invoiceNumberPart.trim() !== '' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              {liveSearchPreview.exact ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem', backgroundColor: '#eff6ff', border: '1.5px solid #3b82f6', borderRadius: '0.45rem', padding: '0.42rem 0.75rem', fontSize: '0.82rem', fontWeight: '800', color: '#1e3a8a' }}>
+                  <span>
+                    ✓ Match Ready: <strong>{liveSearchPreview.exact.billRegisterNo}</strong> • {String(liveSearchPreview.exact.companyName || String(liveSearchPreview.exact.companyNameAndAddress || '').split(',')[0] || '').toUpperCase()} • <strong>{liveSearchPreview.exact.invoiceNo}</strong> • ₹{Math.round(Number(liveSearchPreview.exact.amount ?? liveSearchPreview.exact.invoiceAmount) || 0).toLocaleString('en-IN')}
+                  </span>
+                  <span style={{ color: '#dc2626', fontSize: '0.76rem' }}>Press ENTER to Delete Instantly</span>
+                </div>
+              ) : liveSearchPreview.suggestions.length > 0 ? (
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.45rem', padding: '0.38rem 0.65rem', fontSize: '0.76rem' }}>
+                  <span style={{ fontWeight: '800', color: '#475569' }}>Quick Matches:</span>
+                  {liveSearchPreview.suggestions.map((sb, i) => (
+                    <button
+                      key={`${sb.billRegisterNo}-${sb.invoiceNo}-${i}`}
+                      type="button"
+                      onClick={() => executeQuickDelete(sb)}
+                      style={{ padding: '0.2rem 0.55rem', borderRadius: '999px', border: '1px solid #93c5fd', backgroundColor: '#ffffff', color: '#1d4ed8', fontWeight: '800', fontSize: '0.75rem', cursor: 'pointer' }}
+                      title="Click to delete immediately"
+                    >
+                      {sb.invoiceNo} (₹{Math.round(Number(sb.amount ?? sb.invoiceAmount) || 0).toLocaleString('en-IN')})
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#b45309', paddingLeft: '0.25rem' }}>
+                  No live bill matching "{buildFullInvoiceNo(invoiceNumberPart)}" yet…
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Error Banner */}
           {errorMsg && (

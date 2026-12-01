@@ -1160,11 +1160,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       setForwardedBills(prev => patchList(prev));
       setReceivedFilteredBills(prev => (Array.isArray(prev) ? patchList(prev) : prev));
 
-      // Sync edited bill immediately into DB MASTER — Auto Save Registry (recalculates Running Total, keeps count exact)
-      try {
-        updateInDbMaster(originalBill || {}, updatedFields);
-      } catch (e) {}
-
+      // STRICT DATABASE SEPARATION: B1/CMCHIS edits NEVER modify DB MASTER
       try {
         const syncBc = new BroadcastChannel('hospital_bills_sync');
         syncBc.postMessage({ type: 'BILL_UPDATED', id, billRegisterNo: updatedFields.billRegisterNo });
@@ -7392,9 +7388,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             return next;
           });
 
-          // 3. Remove from DB MASTER — Auto Save Registry & broadcast across all dashboards
+          // 3. Broadcast across B1/CMCHIS dashboards (STRICT SEPARATION: DO NOT touch DB MASTER)
           try {
-            deleteFromDbMaster([bill]);
             localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
             const billsBc = new BroadcastChannel('hospital_bills_sync');
             billsBc.postMessage({ type: 'BILLS_DELETED', billRegisterNo: bill.billRegisterNo, invoiceNo: bill.invoiceNo });
@@ -16281,10 +16276,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       )}
       <QuickDeleteModal
         isOpen={showQuickDeleteModal}
-        onClose={() => setShowQuickDeleteModal(false)}
+        onClose={() => {
+          setShowQuickDeleteModal(false);
+          if (typeof fetchBills === 'function') fetchBills(true);
+        }}
         liveBills={[...(bills || []), ...(paidBills || [])]}
         deletedByLabel={assistantName || assistantType || 'Assistant'}
-        onBillDeleted={async (deletedBill) => {
+        onBillDeleted={(deletedBill) => {
           const delRegU = String(deletedBill?.billRegisterNo || '').trim().toUpperCase();
           const keepFn = (b) => {
             if (!b) return false;
@@ -16297,9 +16295,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setPaidBills(prev => prev.filter(keepFn));
           setForwardedBills(prev => prev.filter(keepFn));
           setReceivedFilteredBills(prev => Array.isArray(prev) ? prev.filter(keepFn) : prev);
-          if (typeof fetchBills === 'function') {
-            await fetchBills(true);
-          }
         }}
       />
     </div>
