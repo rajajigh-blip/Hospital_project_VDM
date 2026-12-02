@@ -7161,6 +7161,9 @@ export default function ManualTenderDashboard({
                 }}
               >
                 Item Name
+                <div style={{ fontSize: '0.68rem', fontWeight: '700', opacity: 0.92, marginTop: '2px' }}>
+                  (Up to 20 Characters)
+                </div>
               </th>
               <th
                 rowSpan={2}
@@ -7269,6 +7272,9 @@ export default function ManualTenderDashboard({
                 Selected
                 <br />
                 Company
+                <div style={{ fontSize: '0.66rem', fontWeight: '800', marginTop: '2px' }}>
+                  (First 10 Chars)
+                </div>
               </th>
             </tr>
             <tr>
@@ -7376,11 +7382,17 @@ export default function ManualTenderDashboard({
                 const isRowLockedOrPrint = Boolean(
                   refProp || currentManualRecord.isLocked || !isEditingComparativeColumns
                 );
+                const isActiveHighlightRow = !refProp && String(row.id) === String(qeSelectedItemObj?.id);
                 return (
                   <tr
                     key={row.id}
+                    onClick={() => {
+                      if (!refProp) setQeSelectedItemId(row.id);
+                    }}
                     style={{
-                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                      backgroundColor: isActiveHighlightRow ? '#ffff00' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                      color: isActiveHighlightRow ? '#dc2626' : '#0f172a',
+                      cursor: refProp ? 'default' : 'pointer',
                     }}
                   >
                     {/* Sl. No. & Item Name */}
@@ -7389,7 +7401,8 @@ export default function ManualTenderDashboard({
                         padding: '7px 6px',
                         border: '1px solid #64748b',
                         textAlign: 'center',
-                        fontWeight: '800',
+                        fontWeight: '900',
+                        color: isActiveHighlightRow ? '#dc2626' : '#0f172a',
                       }}
                     >
                       {idx + 1}
@@ -7397,23 +7410,24 @@ export default function ManualTenderDashboard({
                     <td
                       title={row.itemName}
                       style={{
-                        padding: '7px 10px',
+                        padding: '6px 10px',
                         border: '1px solid #64748b',
                         fontWeight: '900',
-                        color: '#0f172a',
+                        color: isActiveHighlightRow ? '#dc2626' : '#0f172a',
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                         <span>
-                          {String(row.itemName || '').length > 10
-                            ? `${String(row.itemName || '').slice(0, 10)}...`
+                          {String(row.itemName || '').length > 20
+                            ? `${String(row.itemName || '').slice(0, 20)}...`
                             : row.itemName}
                         </span>
-                        {!refProp && String(row.itemName || '').length > 10 && (
+                        {!refProp && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={(ev) => {
+                              ev.stopPropagation();
                               setViewFullItemNameModal({
                                 slNo: idx + 1,
                                 itemName: row.itemName,
@@ -7421,26 +7435,25 @@ export default function ManualTenderDashboard({
                                 qty: row.requiredQty ?? 1,
                                 tnmscRate: row.tnmscRate || '0.00',
                                 oldRate: row.oldRate || '0.00',
-                                lowestRate: row.lowestRate || '—',
-                                selectedCompany: row.selectedCompany || '—',
-                              })
-                            }
-                            title="View Full Item Name"
+                                lowestRate: row.lowestRate !== null ? row.lowestRate : '—',
+                                selectedCompany: row.selectedCompanyName || '—',
+                              });
+                            }}
+                            title={`View Full Item Name: ${row.itemName}`}
                             style={{
-                              backgroundColor: '#eff6ff',
+                              backgroundColor: 'transparent',
                               color: '#1d4ed8',
-                              border: '1px solid #93c5fd',
-                              borderRadius: '5px',
-                              padding: '1px 7px',
-                              fontSize: '0.72rem',
-                              fontWeight: '800',
+                              border: 'none',
+                              borderRadius: '50%',
+                              padding: '2px',
                               cursor: 'pointer',
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '3px',
+                              justifyContent: 'center',
+                              flexShrink: 0,
                             }}
                           >
-                            <Eye size={12} /> View
+                            <Eye size={17} />
                           </button>
                         )}
                       </div>
@@ -7665,8 +7678,8 @@ export default function ManualTenderDashboard({
                               padding: '5px 6px',
                               border: '1px solid #64748b',
                               textAlign: 'right',
-                              backgroundColor: isL1Cell ? '#bbf7d0' : '#ffffff',
-                              fontWeight: isL1Cell ? '900' : '700',
+                              backgroundColor: isL1Cell ? '#bbf7d0' : isActiveHighlightRow ? '#ffff00' : '#ffffff',
+                              fontWeight: isL1Cell || isActiveHighlightRow ? '900' : '700',
                             }}
                           >
                             {refProp || currentManualRecord.isLocked ? (
@@ -7674,8 +7687,8 @@ export default function ManualTenderDashboard({
                                 style={{
                                   display: 'block',
                                   padding: '2px 4px',
-                                  fontWeight: isL1Cell ? '900' : '700',
-                                  color: isL1Cell ? '#064e3b' : '#0f172a',
+                                  fontWeight: isL1Cell || isActiveHighlightRow ? '900' : '700',
+                                  color: isL1Cell ? '#064e3b' : isActiveHighlightRow ? '#dc2626' : '#0f172a',
                                 }}
                               >
                                 {!isNaN(numVal) && numVal > 0
@@ -7697,10 +7710,10 @@ export default function ManualTenderDashboard({
                                   width: '100%',
                                   padding: '5px 6px',
                                   borderRadius: '4px',
-                                  border: isL1Cell ? '2px solid #16a34a' : '1px solid #94a3b8',
-                                  backgroundColor: isL1Cell ? '#dcfce7' : '#ffffff',
-                                  fontWeight: isL1Cell ? '900' : '700',
-                                  color: '#0f172a',
+                                  border: isL1Cell ? '2px solid #16a34a' : isActiveHighlightRow ? '1px solid #eab308' : '1px solid #94a3b8',
+                                  backgroundColor: isL1Cell ? '#dcfce7' : isActiveHighlightRow ? '#ffff00' : '#ffffff',
+                                  fontWeight: isL1Cell || isActiveHighlightRow ? '900' : '700',
+                                  color: isActiveHighlightRow && !isL1Cell ? '#dc2626' : '#0f172a',
                                   textAlign: 'right',
                                   fontSize: '0.84rem',
                                   boxSizing: 'border-box',
@@ -7712,14 +7725,14 @@ export default function ManualTenderDashboard({
                       })
                     )}
 
-                {/* Lowest Rate (Green) */}
+                {/* Lowest Rate (Green / Yellow Active) */}
                 <td
                   style={{
                     padding: '7px 8px',
                     border: '1px solid #64748b',
                     textAlign: 'right',
-                    backgroundColor: '#bbf7d0',
-                    color: '#064e3b',
+                    backgroundColor: isActiveHighlightRow ? '#ffff00' : '#bbf7d0',
+                    color: isActiveHighlightRow ? '#dc2626' : '#064e3b',
                     fontWeight: '900',
                   }}
                 >
@@ -7731,18 +7744,22 @@ export default function ManualTenderDashboard({
                     : '—'}
                 </td>
 
-                {/* Selected Company */}
+                {/* Selected Company (First 10 Chars) */}
                 <td
+                  title={row.selectedCompanyName}
                   style={{
                     padding: '7px 8px',
                     border: '1px solid #64748b',
                     textAlign: 'center',
-                    backgroundColor: '#fef9c3',
-                    color: '#0f172a',
+                    backgroundColor: isActiveHighlightRow ? '#ffff00' : '#fef9c3',
+                    color: isActiveHighlightRow ? '#dc2626' : '#0f172a',
                     fontWeight: '900',
+                    whiteSpace: 'nowrap',
                   }}
                 >
-                  {row.selectedCompanyName}
+                  {String(row.selectedCompanyName || '').length > 10
+                    ? `${String(row.selectedCompanyName || '').slice(0, 10)}...`
+                    : row.selectedCompanyName}
                 </td>
               </tr>
                 );
