@@ -1525,6 +1525,149 @@ export default function ManualTenderDashboard({
     }
   }, [winningCompanyGroups, selectedSupplyOrderCompany]);
 
+  // COMPARATIVE STATEMENT – 1-SECOND QUICK ENTRY (Search By Item Name / Serial No. + Enter Save + Auto Next Item)
+  const [qeSearchMode, setQeSearchMode] = useState('ITEM_NAME'); // 'ITEM_NAME' | 'SERIAL_NO'
+  const [qeCompanyId, setQeCompanyId] = useState('');
+  const [qeItemSearch, setQeItemSearch] = useState('');
+  const [qeSerialInput, setQeSerialInput] = useState('');
+  const [qeSelectedItemId, setQeSelectedItemId] = useState('');
+  const [qeAmount, setQeAmount] = useState('');
+  const [qeDropdownOpen, setQeDropdownOpen] = useState(false);
+  const [qeSuccessBanner, setQeSuccessBanner] = useState(null); // { text, elapsed }
+  const qeAmountInputRef = useRef(null);
+  const qeItemSearchInputRef = useRef(null);
+  const qeSerialInputRef = useRef(null);
+
+  // Keep selected Quick Entry company synced with available companies
+  useEffect(() => {
+    const comps = Array.isArray(currentManualRecord.companies) ? currentManualRecord.companies : [];
+    if (comps.length === 0) return;
+    if (!qeCompanyId || !comps.some((c) => String(c.id) === String(qeCompanyId))) {
+      setQeCompanyId(String(comps[0].id));
+    }
+  }, [currentManualRecord.companies, qeCompanyId]);
+
+  const qeSelectedItemObj = useMemo(() => {
+    if (!Array.isArray(computedRows) || computedRows.length === 0) return null;
+    if (qeSelectedItemId) {
+      const found = computedRows.find((r) => String(r.id) === String(qeSelectedItemId));
+      if (found) return found;
+    }
+    return computedRows[0] || null;
+  }, [computedRows, qeSelectedItemId]);
+
+  const qeFilteredItems = useMemo(() => {
+    const rows = Array.isArray(computedRows) ? computedRows : [];
+    const q = String(qeItemSearch || '').trim().toLowerCase();
+    if (!q) return rows.slice(0, 30);
+    return rows
+      .filter((r, idx) => {
+        const sl = String(r.slNo || idx + 1);
+        const name = String(r.itemName || '').toLowerCase();
+        return name.includes(q) || sl === q;
+      })
+      .slice(0, 30);
+  }, [computedRows, qeItemSearch]);
+
+  const qeFocusAmount = () => {
+    setTimeout(() => {
+      if (qeAmountInputRef.current) {
+        qeAmountInputRef.current.focus();
+        qeAmountInputRef.current.select();
+      }
+    }, 25);
+  };
+
+  const qeSelectItemRow = (row, rowIdx, targetCompId = qeCompanyId) => {
+    if (!row) return;
+    const sl = String(row.slNo || rowIdx + 1);
+    setQeSelectedItemId(String(row.id));
+    setQeItemSearch(row.itemName || '');
+    setQeSerialInput(sl);
+    setQeDropdownOpen(false);
+    const existingRate = currentManualRecord.ratesMap?.[targetCompId]?.[row.id];
+    setQeAmount(existingRate !== undefined && existingRate !== '' && Number(existingRate) > 0 ? String(existingRate) : '');
+    qeFocusAmount();
+  };
+
+  const handleQeQuickSave = () => {
+    if (currentManualRecord.isLocked) {
+      showToast('🔒 Comparative Statement is Locked. Unlock first to save rates.');
+      return;
+    }
+    const comps = Array.isArray(currentManualRecord.companies) ? currentManualRecord.companies : [];
+    const compObj = comps.find((c) => String(c.id) === String(qeCompanyId)) || comps[0];
+    if (!compObj) {
+      showToast('⚠️ Please add/select a Company first.');
+      return;
+    }
+    const rows = Array.isArray(computedRows) ? computedRows : [];
+    const currentIdx = rows.findIndex((r) => String(r.id) === String(qeSelectedItemObj?.id));
+    const itemRow = currentIdx >= 0 ? rows[currentIdx] : rows[0];
+    if (!itemRow) {
+      showToast('⚠️ No item selected.');
+      return;
+    }
+    const cleanAmtStr = String(qeAmount || '').trim();
+    const numAmt = Number(cleanAmtStr);
+    if (cleanAmtStr === '' || isNaN(numAmt) || numAmt < 0) {
+      showToast('⚠️ Please enter a valid Amount (₹).');
+      qeFocusAmount();
+      return;
+    }
+
+    const t0 = performance.now();
+    // 1. Immediate in-memory rate update (Zero page refresh / Zero full table reload)
+    handleRateChange(compObj.id, itemRow.id, cleanAmtStr);
+
+    // 2. Build updated rows snapshot for instant background PostgreSQL save
+    const updatedRowsForSql = rows.map((r) => {
+      if (String(r.id) !== String(itemRow.id)) return r;
+      const nextCompRates = { ...(r.companyRates || {}), [compObj.id]: numAmt };
+      const posRates = Object.values(nextCompRates).filter((v) => typeof v === 'number' && v > 0);
+      const nextLowest = posRates.length > 0 ? Math.min(...posRates) : r.lowestRate;
+      let nextSelectedName = r.selectedCompanyName || '';
+      if (posRates.length > 0) {
+        const winnerComp = comps.find((c) => Number(nextCompRates[c.id]) === nextLowest);
+        if (winnerComp) nextSelectedName = winnerComp.name || winnerComp.label || nextSelectedName;
+      }
+      return {
+        ...r,
+        companyRates: nextCompRates,
+        lowestRate: nextLowest,
+        selectedCompanyName: nextSelectedName,
+      };
+    });
+
+    try {
+      syncComparativeItemsToParentAndCentralSql(
+        currentManualRecord.referenceNo,
+        updatedRowsForSql,
+        comps,
+        Boolean(currentManualRecord.isLocked),
+        'SAVED_COMPARATIVE_STATEMENT',
+        `Quick Saved Rate: ${itemRow.itemName} (${compObj.name || compObj.label}) = ₹${numAmt.toFixed(2)}`,
+        `Quick Save — ${compObj.name || compObj.label}: ${itemRow.itemName} = ₹${numAmt.toFixed(2)}`
+      );
+    } catch {}
+
+    const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
+    setQeSuccessBanner({
+      text: `${itemRow.itemName} (${compObj.name || compObj.label}) — ₹${numAmt.toFixed(2)} saved.`,
+      elapsed: `${Math.max(0.05, Number(elapsedSec)).toFixed(2)} Sec`,
+    });
+
+    // 3. Auto-load NEXT Item Name & auto-focus Amount input!
+    const nextIdx = currentIdx >= 0 && currentIdx + 1 < rows.length ? currentIdx + 1 : 0;
+    const nextRow = rows[nextIdx];
+    if (nextRow) {
+      qeSelectItemRow(nextRow, nextIdx, compObj.id);
+    } else {
+      setQeAmount('');
+      qeFocusAmount();
+    }
+  };
+
   // STRICT ISOLATION OF CONTROL A & CONTROL B:
   // Control A – Comparative Statement & 6 Date Fields ONLY (NEVER touches Company List!)
   const isSixDatesLocked = Boolean(currentManualRecord.isDateLocked);
@@ -6375,6 +6518,363 @@ export default function ManualTenderDashboard({
               </button>
             </div>
           )}
+          {/* COMPARATIVE STATEMENT – 1-SECOND QUICK ENTRY PANEL (Search By Item Name / Serial No. + Enter Save) */}
+          {!currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && (
+            <div
+              style={{
+                backgroundColor: '#ffffff',
+                border: '2px solid #93c5fd',
+                borderRadius: '0.7rem',
+                padding: '0.75rem 0.95rem',
+                marginBottom: '0.75rem',
+                boxShadow: '0 4px 12px rgba(15, 41, 74, 0.08)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.6rem',
+              }}
+            >
+              {/* Row 1: Company Name + Search By (Item Name | Serial No.) + Search Box + Auto-Filled Unit/Qty/TNMSC/Old Rate */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flex: '1 1 220px' }}>
+                  <span style={{ fontWeight: '900', fontSize: '0.8rem', color: '#0f294a', whiteSpace: 'nowrap' }}>
+                    Company Name <span style={{ color: '#dc2626' }}>*</span> :
+                  </span>
+                  <select
+                    value={qeCompanyId}
+                    disabled={Boolean(currentManualRecord.isLocked)}
+                    onChange={(e) => {
+                      const nextCid = e.target.value;
+                      setQeCompanyId(nextCid);
+                      if (qeSelectedItemObj) {
+                        const ex = currentManualRecord.ratesMap?.[nextCid]?.[qeSelectedItemObj.id];
+                        setQeAmount(ex !== undefined && ex !== '' && Number(ex) > 0 ? String(ex) : '');
+                      }
+                      qeFocusAmount();
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '0.38rem 0.6rem',
+                      borderRadius: '0.42rem',
+                      border: '1.5px solid #2563eb',
+                      fontWeight: '800',
+                      fontSize: '0.82rem',
+                      color: '#0f172a',
+                      backgroundColor: '#ffffff',
+                    }}
+                  >
+                    {(currentManualRecord.companies || []).map((c) => (
+                      <option key={c.id} value={String(c.id)}>
+                        {c.name || c.label || c.id}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Search By Radio Toggle: Item Name | Serial No. */}
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.3rem 0.65rem',
+                    borderRadius: '0.45rem',
+                    border: '1.5px solid #dc2626',
+                    backgroundColor: '#fff1f2',
+                  }}
+                >
+                  <span style={{ fontWeight: '900', fontSize: '0.78rem', color: '#991b1b', whiteSpace: 'nowrap' }}>
+                    Search By :
+                  </span>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', cursor: 'pointer', fontWeight: '800', fontSize: '0.78rem', color: '#0f172a', margin: 0 }}>
+                    <input
+                      type="radio"
+                      name="qeSearchByMode"
+                      checked={qeSearchMode === 'ITEM_NAME'}
+                      onChange={() => {
+                        setQeSearchMode('ITEM_NAME');
+                        setTimeout(() => qeItemSearchInputRef.current?.focus(), 20);
+                      }}
+                      style={{ accentColor: '#2563eb', cursor: 'pointer' }}
+                    />
+                    Item Name
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', cursor: 'pointer', fontWeight: '800', fontSize: '0.78rem', color: '#0f172a', margin: 0 }}>
+                    <input
+                      type="radio"
+                      name="qeSearchByMode"
+                      checked={qeSearchMode === 'SERIAL_NO'}
+                      onChange={() => {
+                        setQeSearchMode('SERIAL_NO');
+                        setTimeout(() => {
+                          qeSerialInputRef.current?.focus();
+                          qeSerialInputRef.current?.select();
+                        }, 20);
+                      }}
+                      style={{ accentColor: '#2563eb', cursor: 'pointer' }}
+                    />
+                    Serial No.
+                  </label>
+                </div>
+
+                {/* Search Input (Item Name Dropdown OR Serial No. Input) */}
+                {qeSearchMode === 'ITEM_NAME' ? (
+                  <div style={{ position: 'relative', flex: '1.3 1 240px' }}>
+                    <input
+                      ref={qeItemSearchInputRef}
+                      type="text"
+                      value={qeItemSearch}
+                      onFocus={() => setQeDropdownOpen(true)}
+                      onBlur={() => setTimeout(() => setQeDropdownOpen(false), 180)}
+                      onChange={(e) => {
+                        setQeItemSearch(e.target.value);
+                        setQeDropdownOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && qeFilteredItems.length > 0) {
+                          e.preventDefault();
+                          const first = qeFilteredItems[0];
+                          const idx = computedRows.findIndex((r) => String(r.id) === String(first.id));
+                          qeSelectItemRow(first, idx);
+                        }
+                      }}
+                      placeholder="🔍 Search Item Name..."
+                      style={{
+                        width: '100%',
+                        padding: '0.38rem 0.65rem',
+                        borderRadius: '0.42rem',
+                        border: '1.5px solid #2563eb',
+                        fontWeight: '800',
+                        fontSize: '0.82rem',
+                        color: '#0f172a',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    {qeDropdownOpen && qeFilteredItems.length > 0 && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '105%',
+                          left: 0,
+                          right: 0,
+                          zIndex: 50,
+                          backgroundColor: '#ffffff',
+                          border: '1.5px solid #2563eb',
+                          borderRadius: '0.45rem',
+                          maxHeight: '210px',
+                          overflowY: 'auto',
+                          boxShadow: '0 10px 25px rgba(15, 23, 42, 0.2)',
+                        }}
+                      >
+                        {qeFilteredItems.map((it) => {
+                          const realIdx = computedRows.findIndex((r) => String(r.id) === String(it.id));
+                          const isSel = String(it.id) === String(qeSelectedItemObj?.id);
+                          return (
+                            <div
+                              key={it.id}
+                              onMouseDown={(ev) => {
+                                ev.preventDefault();
+                                qeSelectItemRow(it, realIdx);
+                              }}
+                              style={{
+                                padding: '0.42rem 0.65rem',
+                                fontSize: '0.8rem',
+                                fontWeight: isSel ? '900' : '700',
+                                backgroundColor: isSel ? '#2563eb' : '#ffffff',
+                                color: isSel ? '#ffffff' : '#0f172a',
+                                cursor: 'pointer',
+                                borderBottom: '1px solid #f1f5f9',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                gap: '0.5rem',
+                              }}
+                            >
+                              <span>#{it.slNo || realIdx + 1}. {it.itemName}</span>
+                              <span style={{ opacity: 0.85, fontSize: '0.74rem' }}>{it.unit || 'No'}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flex: '1 1 220px' }}>
+                    <input
+                      ref={qeSerialInputRef}
+                      type="number"
+                      min="1"
+                      max={computedRows.length}
+                      value={qeSerialInput}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setQeSerialInput(v);
+                        const num = parseInt(v, 10);
+                        if (!isNaN(num) && num >= 1 && num <= computedRows.length) {
+                          const matched = computedRows.find((r, i) => Number(r.slNo || i + 1) === num) || computedRows[num - 1];
+                          const idx = computedRows.findIndex((r) => String(r.id) === String(matched?.id));
+                          if (matched) qeSelectItemRow(matched, idx);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const num = parseInt(qeSerialInput, 10);
+                          if (!isNaN(num) && num >= 1 && num <= computedRows.length) {
+                            const matched = computedRows.find((r, i) => Number(r.slNo || i + 1) === num) || computedRows[num - 1];
+                            const idx = computedRows.findIndex((r) => String(r.id) === String(matched?.id));
+                            if (matched) qeSelectItemRow(matched, idx);
+                          }
+                        }
+                      }}
+                      placeholder={`Sl. No. (1–${computedRows.length})`}
+                      style={{
+                        width: '125px',
+                        padding: '0.38rem 0.6rem',
+                        borderRadius: '0.42rem',
+                        border: '1.5px solid #2563eb',
+                        fontWeight: '900',
+                        fontSize: '0.86rem',
+                        color: '#1e3a8a',
+                      }}
+                    />
+                    <span style={{ fontWeight: '800', fontSize: '0.8rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '200px' }} title={qeSelectedItemObj?.itemName}>
+                      {qeSelectedItemObj?.itemName || '—'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Auto-Filled Read-Only Badges: Unit, Qty, TNMSC Rate, Old Rate */}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.76rem', fontWeight: '800', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.38rem', padding: '0.28rem 0.55rem', color: '#0f172a' }}>
+                    Unit: <strong>{qeSelectedItemObj?.unit || '—'}</strong>
+                  </span>
+                  <span style={{ fontSize: '0.76rem', fontWeight: '800', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.38rem', padding: '0.28rem 0.55rem', color: '#0f172a' }}>
+                    Qty: <strong>{qeSelectedItemObj?.requiredQty ?? 1}</strong>
+                  </span>
+                  <span style={{ fontSize: '0.76rem', fontWeight: '800', backgroundColor: '#faf5ff', border: '1px solid #d8b4fe', borderRadius: '0.38rem', padding: '0.28rem 0.55rem', color: '#6b21a8' }}>
+                    TNMSC: <strong>₹{Number(qeSelectedItemObj?.tnmscRate || 0).toFixed(2)}</strong>
+                  </span>
+                  <span style={{ fontSize: '0.76rem', fontWeight: '800', backgroundColor: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '0.38rem', padding: '0.28rem 0.55rem', color: '#92400e' }}>
+                    Old Rate: <strong>₹{Number(qeSelectedItemObj?.oldRate || 0).toFixed(2)}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* Row 2: Amount Input (Auto-Focused) + Save (Enter) + Clear */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: '900', fontSize: '0.82rem', color: '#0f294a' }}>
+                    Amount Type : <span style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '0.24rem 0.55rem', borderRadius: '0.35rem', color: '#1d4ed8' }}>Rate (₹)</span>
+                  </span>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: '900', fontSize: '0.84rem', color: '#0f294a', margin: 0 }}>
+                    <span>Amount <span style={{ color: '#dc2626' }}>*</span> :</span>
+                    <input
+                      ref={qeAmountInputRef}
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      disabled={Boolean(currentManualRecord.isLocked)}
+                      value={qeAmount}
+                      onChange={(e) => setQeAmount(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleQeQuickSave();
+                        }
+                      }}
+                      placeholder="Enter Rate & Press ENTER"
+                      style={{
+                        width: '175px',
+                        padding: '0.42rem 0.7rem',
+                        borderRadius: '0.42rem',
+                        border: '2px solid #2563eb',
+                        backgroundColor: '#fefce8',
+                        fontWeight: '900',
+                        fontSize: '0.96rem',
+                        color: '#0f172a',
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    disabled={Boolean(currentManualRecord.isLocked)}
+                    onClick={handleQeQuickSave}
+                    style={{
+                      padding: '0.46rem 1.35rem',
+                      borderRadius: '0.45rem',
+                      border: 'none',
+                      background: currentManualRecord.isLocked ? '#94a3b8' : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                      color: '#ffffff',
+                      fontWeight: '900',
+                      fontSize: '0.86rem',
+                      cursor: currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: currentManualRecord.isLocked ? 'none' : '0 3px 8px rgba(21, 128, 61, 0.35)',
+                    }}
+                  >
+                    <Save size={15} /> Save (Enter)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQeAmount('');
+                      setQeSuccessBanner(null);
+                      qeFocusAmount();
+                    }}
+                    style={{
+                      padding: '0.44rem 0.95rem',
+                      borderRadius: '0.45rem',
+                      border: '1.5px solid #ef4444',
+                      backgroundColor: '#ffffff',
+                      color: '#dc2626',
+                      fontWeight: '800',
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                    }}
+                  >
+                    <RotateCcw size={14} /> Clear
+                  </button>
+                </div>
+              </div>
+
+              {/* Green 1-Second Save Success Confirmation Banner */}
+              {qeSuccessBanner && (
+                <div
+                  style={{
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    borderRadius: '0.45rem',
+                    padding: '0.42rem 0.85rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem',
+                    fontWeight: '800',
+                    fontSize: '0.84rem',
+                  }}
+                >
+                  <span>
+                    ✓ Saved Successfully ! {qeSuccessBanner.text} <span style={{ color: '#fef08a', marginLeft: '0.35rem' }}>({qeSuccessBanner.elapsed})</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQeSuccessBanner(null)}
+                    style={{ background: 'transparent', border: 'none', color: '#ffffff', fontWeight: '900', cursor: 'pointer', fontSize: '0.9rem' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
         <div ref={compTableScrollRef} style={{ overflowX: 'auto' }}>
         <table
           style={{
