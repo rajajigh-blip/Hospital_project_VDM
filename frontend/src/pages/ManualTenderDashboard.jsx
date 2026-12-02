@@ -1549,6 +1549,11 @@ export default function ManualTenderDashboard({
         if (typeof handleQeQuickSaveRef.current === 'function') {
           handleQeQuickSaveRef.current();
         }
+      } else if (e.key === 'F4' && (qeMiniScreenOpen || isComparativeFullScreen)) {
+        e.preventDefault();
+        setQeAmount('');
+        setQeSuccessBanner(null);
+        setTimeout(() => qeAmountInputRef.current?.focus(), 20);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -6298,21 +6303,32 @@ export default function ManualTenderDashboard({
             </div>
           )}
 
-          {/* MINI INPUT SCREEN (Opens Top Half-Height ~50vh on clicking any Input Method, or Inline in Full Screen) */}
+          {/* MINI INPUT SCREEN — Exact Bilingual Design (Opens Top Half-Height on clicking any Input Method, or Inline in Full Screen) */}
           {!currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && (qeMiniScreenOpen || isComparativeFullScreen) && (() => {
             const activeQeComp = (currentManualRecord.companies || []).find((c) => String(c.id) === String(qeCompanyId)) || (currentManualRecord.companies || [])[0];
-            const compShortLabel = activeQeComp ? String(activeQeComp.shortHeaderName || activeQeComp.name || activeQeComp.label || 'Company').slice(0, 14) : 'Company';
+            const compFullLabel = activeQeComp ? String(activeQeComp.name || activeQeComp.label || 'Company') : 'Company';
             const activeIdx = computedRows.findIndex((r) => String(r.id) === String(qeSelectedItemObj?.id));
             const safeIdx = activeIdx >= 0 ? activeIdx : 0;
-            const twoPreviewRows = computedRows.slice(safeIdx, safeIdx + 2);
-            const activeRateHeading =
+            const activeSlNo = qeSelectedItemObj?.slNo || safeIdx + 1;
+            const activeRateBadgeLabel =
               qeRateType === 'TNMSC'
-                ? 'TNMSC Rate (₹)'
+                ? 'TNMSC RATE (₹)'
                 : qeRateType === 'OLD'
-                  ? 'Old Rate (₹)'
-                  : `Rate – ${compShortLabel} (₹)`;
-            const liveNumRate = Number(qeAmount || 0) || 0;
-            const liveTotalAmt = liveNumRate * (Number(qeSelectedItemObj?.requiredQty) || 1);
+                  ? 'OLD RATE (₹)'
+                  : compFullLabel;
+            const fmtSlashMini = (val) => {
+              const s = String(val || '').trim();
+              if (!s) return '';
+              const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+              if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+              return s.replace(/[-.]/g, '/');
+            };
+            const miniFrom = fmtSlashMini(currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom);
+            const miniTo = fmtSlashMini(currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo);
+            const miniPeriodDisplay =
+              miniFrom && miniTo
+                ? `${miniFrom}  to  ${miniTo}`
+                : currentManualRecord.quotationPeriod || `FY ${currentManualRecord.financialYear || '2026-2027'}`;
             const isFloatingMini = qeMiniScreenOpen && !isComparativeFullScreen;
             return (
             <div
@@ -6321,357 +6337,276 @@ export default function ManualTenderDashboard({
                   ? {
                       position: 'fixed',
                       top: 0,
-                      left: 0,
-                      right: 0,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
                       zIndex: 99985,
-                      height: '50vh',
-                      minHeight: '360px',
-                      maxHeight: '540px',
+                      width: 'min(1080px, 98vw)',
+                      maxHeight: '62vh',
                       overflowY: 'auto',
                       backgroundColor: '#ffffff',
-                      borderBottom: '4px solid #1d4ed8',
-                      borderRadius: '0 0 18px 18px',
-                      padding: '0.85rem 1.25rem',
-                      boxShadow: '0 16px 40px rgba(15, 23, 42, 0.32)',
+                      border: '2.5px solid #1e40af',
+                      borderTop: 'none',
+                      borderRadius: '0 0 16px 16px',
+                      boxShadow: '0 18px 48px rgba(15, 23, 42, 0.38)',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '0.7rem',
-                      width: '100%',
                       boxSizing: 'border-box',
                     }
                   : {
                       backgroundColor: '#ffffff',
-                      border: '2px solid #1d4ed8',
-                      borderRadius: '0.75rem',
-                      padding: '0.8rem 0.95rem',
+                      border: '2px solid #1e40af',
+                      borderRadius: '14px',
                       marginBottom: '0.85rem',
-                      boxShadow: '0 6px 18px rgba(15, 41, 74, 0.12)',
+                      boxShadow: '0 8px 24px rgba(15, 41, 74, 0.14)',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '0.65rem',
                       width: '100%',
                       boxSizing: 'border-box',
+                      overflow: 'hidden',
                     }
               }
             >
-              {isFloatingMini && (
-                <div
-                  style={{
-                    background: 'linear-gradient(90deg, #052e5c 0%, #1d4ed8 100%)',
-                    color: '#ffffff',
-                    padding: '0.55rem 0.95rem',
-                    borderRadius: '10px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.75rem',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: '900', fontSize: '1.05rem' }}>
-                      ⚡ Comparative Statement – Mini Input Screen
-                    </span>
-                    <span style={{ backgroundColor: '#fde047', color: '#0f172a', padding: '2px 10px', borderRadius: '999px', fontWeight: '900', fontSize: '0.82rem' }}>
-                      Ref: {currentManualRecord.referenceNo}
-                    </span>
-                  </div>
+              {/* Top Royal Blue Header Bar */}
+              <div
+                style={{
+                  background: 'linear-gradient(90deg, #0b3b91 0%, #1d4ed8 55%, #0b3b91 100%)',
+                  color: '#ffffff',
+                  padding: '0.6rem 1.15rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontWeight: '900', fontSize: '1.05rem', flexWrap: 'wrap' }}>
+                  <FileText size={20} />
+                  <span>Comparative Statement – Input Entry (Mini Screen)</span>
+                  <span style={{ opacity: 0.75 }}>|</span>
+                  <span style={{ color: '#e0f2fe', fontSize: '0.96rem' }}>ஒப்பீட்டு அறிக்கை – உள்ளீடு (சிறு திரை)</span>
+                </div>
+                {isFloatingMini && (
                   <button
                     type="button"
                     onClick={() => setQeMiniScreenOpen(false)}
-                    title="Close Mini Input Screen (Esc)"
+                    title="Close (Esc)"
+                    style={{ background: 'rgba(255,255,255,0.18)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.45)', borderRadius: '6px', padding: '2px 9px', fontWeight: '900', cursor: 'pointer', fontSize: '0.9rem' }}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div style={{ padding: '0.75rem 1.1rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.68rem' }}>
+                {/* Row 1: Reference No.* & Period (Auto) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '0.75rem', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                      Reference No.<span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                    <select
+                      value={selectedRefId}
+                      onChange={(e) => handleSelectReferenceNo(e.target.value)}
+                      style={{
+                        flex: 1,
+                        padding: '0.42rem 0.75rem',
+                        borderRadius: '8px',
+                        border: '1.5px solid #64748b',
+                        fontWeight: '800',
+                        fontSize: '0.9rem',
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <option value={CLEARED_REF_ID}>-- Select Reference No. --</option>
+                      {allReferenceOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.referenceNo} — {opt.wardName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                      Period (Auto)
+                    </span>
+                    <div
+                      style={{
+                        flex: 1,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        padding: '0.42rem 0.8rem',
+                        borderRadius: '8px',
+                        border: '1.5px solid #cbd5e1',
+                        backgroundColor: '#e2e8f0',
+                        color: '#334155',
+                        fontWeight: '800',
+                        fontSize: '0.9rem',
+                      }}
+                    >
+                      <Calendar size={16} color="#475569" />
+                      <span>{miniPeriodDisplay}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 2: Entry Mode / தேடல் முறை Strip */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 0.85fr) repeat(3, 1fr)', gap: '0.55rem', alignItems: 'stretch' }}>
+                  <div
                     style={{
-                      backgroundColor: '#dc2626',
+                      background: 'linear-gradient(180deg, #0369a1 0%, #075985 100%)',
                       color: '#ffffff',
-                      border: '2px solid #fca5a5',
-                      borderRadius: '8px',
-                      padding: '0.35rem 0.95rem',
+                      borderRadius: '9px',
+                      padding: '0.45rem 0.65rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      textAlign: 'center',
+                      fontWeight: '900',
+                      fontSize: '0.84rem',
+                      lineHeight: 1.25,
+                    }}
+                  >
+                    <span>Entry Mode /</span>
+                    <span>தேடல் முறை</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQeSearchMode('ITEM_NAME');
+                      setTimeout(() => qeItemSearchInputRef.current?.focus(), 30);
+                    }}
+                    style={{
+                      padding: '0.45rem 0.7rem',
+                      borderRadius: '9px',
+                      border: qeSearchMode === 'ITEM_NAME' ? '2.5px solid #4c1d95' : '1.5px solid #c4b5fd',
+                      background: qeSearchMode === 'ITEM_NAME' ? 'linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)' : '#f5f3ff',
+                      color: qeSearchMode === 'ITEM_NAME' ? '#ffffff' : '#4c1d95',
                       fontWeight: '900',
                       fontSize: '0.88rem',
                       cursor: 'pointer',
-                      display: 'inline-flex',
+                      display: 'flex',
                       alignItems: 'center',
-                      gap: '5px',
+                      justifyContent: 'center',
+                      gap: '0.5rem',
+                      boxShadow: qeSearchMode === 'ITEM_NAME' ? '0 4px 12px rgba(91, 33, 182, 0.35)' : 'none',
                     }}
                   >
-                    <X size={16} /> Close
+                    <Search size={18} />
+                    <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.2 }}>
+                      <span>1. Item Search</span>
+                      <span style={{ fontSize: '0.76rem', opacity: 0.92 }}>(பொருள் தேடல்)</span>
+                    </div>
                   </button>
-                </div>
-              )}
-              {/* Row 1: 3 Mode Pills (1. Item Search -> 2. Serial No. Search -> 3. Auto Fill Entry) */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr auto 1fr', gap: '0.5rem', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQeSearchMode('ITEM_NAME');
-                    setTimeout(() => qeItemSearchInputRef.current?.focus(), 20);
-                  }}
-                  style={{
-                    padding: '0.55rem 0.85rem',
-                    borderRadius: '999px',
-                    border: qeSearchMode === 'ITEM_NAME' ? '2.5px solid #4c1d95' : '1.5px solid #c4b5fd',
-                    background: qeSearchMode === 'ITEM_NAME' ? 'linear-gradient(180deg, #7e22ce 0%, #581c87 100%)' : '#f5f3ff',
-                    color: qeSearchMode === 'ITEM_NAME' ? '#ffffff' : '#4c1d95',
-                    fontWeight: '900',
-                    fontSize: '0.92rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  🔍 1. Item Search (பொருள்தேடல்)
-                </button>
-                <span style={{ fontWeight: '900', color: '#1e3a8a', fontSize: '1.1rem' }}>→</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQeSearchMode('SERIAL_NO');
-                    setTimeout(() => { qeSerialInputRef.current?.focus(); qeSerialInputRef.current?.select(); }, 20);
-                  }}
-                  style={{
-                    padding: '0.55rem 0.85rem',
-                    borderRadius: '999px',
-                    border: qeSearchMode === 'SERIAL_NO' ? '2.5px solid #1e3a8a' : '1.5px solid #93c5fd',
-                    background: qeSearchMode === 'SERIAL_NO' ? 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)' : '#eff6ff',
-                    color: qeSearchMode === 'SERIAL_NO' ? '#ffffff' : '#1e3a8a',
-                    fontWeight: '900',
-                    fontSize: '0.92rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  # 2. Serial No. Search (வரிசை எண் தேடல்)
-                </button>
-                <span style={{ fontWeight: '900', color: '#1e3a8a', fontSize: '1.1rem' }}>→</span>
-                <button
-                  type="button"
-                  onClick={() => setQeSearchMode('AUTO_FILL')}
-                  style={{
-                    padding: '0.55rem 0.85rem',
-                    borderRadius: '999px',
-                    border: qeSearchMode === 'AUTO_FILL' ? '2.5px solid #14532d' : '1.5px solid #86efac',
-                    background: qeSearchMode === 'AUTO_FILL' ? 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)' : '#f0fdf4',
-                    color: qeSearchMode === 'AUTO_FILL' ? '#ffffff' : '#14532d',
-                    fontWeight: '900',
-                    fontSize: '0.92rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  ⚡ 3. Auto Fill Entry (அனைத்து பொருட்கள்)
-                </button>
-              </div>
 
-              {/* Row 2: Reference No. | Rate Type * (Company Rate / TNMSC Rate / Old Rate) | Company Name * */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 0.9fr) minmax(350px, 1.45fr) minmax(240px, 1.1fr)', gap: '0.65rem', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '0.48rem', padding: '0.42rem 0.65rem' }}>
-                  <span style={{ fontWeight: '900', fontSize: '0.82rem', color: '#0f172a', whiteSpace: 'nowrap' }}>Ref. No. :</span>
-                  <span style={{ fontWeight: '800', fontSize: '0.84rem', color: '#1e3a8a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {currentManualRecord.referenceNo}
-                  </span>
-                </div>
-
-                {/* Separate Rate Type Selector: Company Rate | TNMSC Rate | Old Rate */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '0.48rem', padding: '0.35rem 0.65rem' }}>
-                  <span style={{ fontWeight: '900', fontSize: '0.8rem', color: '#0f294a', whiteSpace: 'nowrap' }}>
-                    Rate Type <span style={{ color: '#dc2626' }}>*</span> :
-                  </span>
-                  {[
-                    { id: 'COMPANY', label: 'Company Rate', bg: '#dbeafe', fg: '#1e3a8a' },
-                    { id: 'TNMSC', label: 'TNMSC Rate', bg: '#f3e8ff', fg: '#6b21a8' },
-                    { id: 'OLD', label: 'Old Rate', bg: '#fef3c7', fg: '#92400e' },
-                  ].map((rt) => (
-                    <label
-                      key={rt.id}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.25rem',
-                        padding: '0.2rem 0.5rem',
-                        borderRadius: '999px',
-                        backgroundColor: qeRateType === rt.id ? rt.bg : '#ffffff',
-                        border: qeRateType === rt.id ? `1.5px solid ${rt.fg}` : '1px solid #cbd5e1',
-                        color: rt.fg,
-                        fontWeight: '800',
-                        fontSize: '0.78rem',
-                        cursor: 'pointer',
-                        margin: 0,
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="qeRateTypeRadio"
-                        checked={qeRateType === rt.id}
-                        onChange={() => {
-                          setQeRateType(rt.id);
-                          if (qeSelectedItemObj) {
-                            setQeAmount(getExistingRateForMode(qeSelectedItemObj, rt.id, qeCompanyId));
-                          }
-                          qeFocusAmount();
-                        }}
-                        style={{ cursor: 'pointer' }}
-                      />
-                      {rt.label}
-                    </label>
-                  ))}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '0.48rem', padding: '0.28rem 0.6rem' }}>
-                  <span style={{ fontWeight: '900', fontSize: '0.82rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                    Company <span style={{ color: '#dc2626' }}>*</span> :
-                  </span>
-                  <select
-                    value={qeCompanyId}
-                    disabled={Boolean(currentManualRecord.isLocked) || qeRateType !== 'COMPANY'}
-                    onChange={(e) => {
-                      const nextCid = e.target.value;
-                      setQeCompanyId(nextCid);
-                      if (qeSelectedItemObj) {
-                        setQeAmount(getExistingRateForMode(qeSelectedItemObj, qeRateType, nextCid));
-                      }
-                      qeFocusAmount();
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQeSearchMode('SERIAL_NO');
+                      setTimeout(() => { qeSerialInputRef.current?.focus(); qeSerialInputRef.current?.select(); }, 30);
                     }}
                     style={{
-                      flex: 1,
-                      padding: '0.35rem 0.55rem',
-                      borderRadius: '0.4rem',
-                      border: '1.5px solid #1d4ed8',
-                      fontWeight: '800',
-                      fontSize: '0.84rem',
-                      color: '#0f172a',
-                      backgroundColor: qeRateType !== 'COMPANY' ? '#e2e8f0' : '#ffffff',
+                      padding: '0.45rem 0.7rem',
+                      borderRadius: '9px',
+                      border: qeSearchMode === 'SERIAL_NO' ? '2.5px solid #1e40af' : '1.5px solid #93c5fd',
+                      background: qeSearchMode === 'SERIAL_NO' ? 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)' : '#dbeafe',
+                      color: qeSearchMode === 'SERIAL_NO' ? '#ffffff' : '#0f172a',
+                      fontWeight: '900',
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.5rem',
+                      boxShadow: qeSearchMode === 'SERIAL_NO' ? '0 4px 12px rgba(29, 78, 216, 0.35)' : 'none',
                     }}
                   >
-                    {(currentManualRecord.companies || []).map((c) => (
-                      <option key={c.id} value={String(c.id)}>
-                        {c.name || c.label || c.id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                    <span style={{ fontSize: '1.1rem' }}>☰</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.2 }}>
+                      <span>2. Serial No. Search</span>
+                      <span style={{ fontSize: '0.76rem', opacity: 0.92 }}>(வரிசை எண் தேடல்)</span>
+                    </div>
+                  </button>
 
-              {/* Row 3: Auto Fill Range Bar (Start From SL.No. | End To SL.No. | Start Auto Fill) */}
-              {qeSearchMode === 'AUTO_FILL' && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.65rem', backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '0.55rem', padding: '0.5rem 0.85rem' }}>
-                  <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#b91c1c' }}>
-                    Auto Fill Range (All Items — 1 to {computedRows.length}) :
-                  </span>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', margin: 0 }}>
-                      Start From SL.No. :
-                      <input
-                        type="number"
-                        min="1"
-                        max={computedRows.length}
-                        value={qeAutoStartSl}
-                        onChange={(e) => setQeAutoStartSl(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleStartAutoFillRange(); } }}
-                        style={{ width: '95px', padding: '0.34rem 0.5rem', borderRadius: '0.4rem', border: '1.5px solid #16a34a', fontWeight: '900', textAlign: 'center', fontSize: '0.92rem' }}
-                      />
-                    </label>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', margin: 0 }}>
-                      End To SL.No. :
-                      <input
-                        type="number"
-                        min="1"
-                        max={computedRows.length}
-                        value={qeAutoEndSl}
-                        onChange={(e) => setQeAutoEndSl(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleStartAutoFillRange(); } }}
-                        placeholder={String(computedRows.length)}
-                        style={{ width: '95px', padding: '0.34rem 0.5rem', borderRadius: '0.4rem', border: '1.5px solid #16a34a', fontWeight: '900', textAlign: 'center', fontSize: '0.92rem' }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleStartAutoFillRange}
-                      style={{ padding: '0.42rem 1.15rem', borderRadius: '0.45rem', border: 'none', background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer' }}
-                    >
-                      ▶ Start Auto Fill (Enter)
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Row 4: Full-Width High-Contrast Entry Strip */}
-              <div style={{ border: '2px solid #0d3b8e', borderRadius: '0.6rem', overflow: 'visible', backgroundColor: '#ffffff' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '90px minmax(240px, 2.2fr) 90px 80px 115px 115px minmax(165px, 1.15fr) 135px', backgroundColor: '#0d3b8e', color: '#ffffff', fontWeight: '900', fontSize: '0.86rem', textAlign: 'center', borderTopLeftRadius: '0.48rem', borderTopRightRadius: '0.48rem' }}>
-                  <div style={{ padding: '0.52rem 0.35rem', borderRight: '1px solid rgba(255,255,255,0.22)' }}>SL.No.</div>
-                  <div style={{ padding: '0.52rem 0.5rem', borderRight: '1px solid rgba(255,255,255,0.22)' }}>Item Name <span style={{ color: '#fca5a5' }}>*</span></div>
-                  <div style={{ padding: '0.52rem 0.35rem', borderRight: '1px solid rgba(255,255,255,0.22)' }}>Unit</div>
-                  <div style={{ padding: '0.52rem 0.35rem', borderRight: '1px solid rgba(255,255,255,0.22)' }}>Qty</div>
-                  <div style={{ padding: '0.52rem 0.35rem', borderRight: '1px solid rgba(255,255,255,0.22)', backgroundColor: '#6b21a8' }}>TNMSC (₹)</div>
-                  <div style={{ padding: '0.52rem 0.35rem', borderRight: '1px solid rgba(255,255,255,0.22)', backgroundColor: '#92400e' }}>Old Rate (₹)</div>
-                  <div style={{ padding: '0.52rem 0.4rem', borderRight: '1px solid rgba(255,255,255,0.22)', backgroundColor: '#1e3a8a', color: '#fef08a' }}>{activeRateHeading}</div>
-                  <div style={{ padding: '0.52rem 0.4rem' }}>Amount (₹)</div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '90px minmax(240px, 2.2fr) 90px 80px 115px 115px minmax(165px, 1.15fr) 135px', gap: '0.45rem', padding: '0.55rem', alignItems: 'center' }}>
-                  <input
-                    ref={qeSerialInputRef}
-                    type="number"
-                    min="1"
-                    max={computedRows.length}
-                    value={qeSerialInput}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setQeSerialInput(v);
-                      setQeSearchMode('SERIAL_NO');
-                      const num = parseInt(v, 10);
-                      if (!isNaN(num) && num >= 1 && num <= computedRows.length) {
-                        const matched = computedRows.find((r, i) => Number(r.slNo || i + 1) === num) || computedRows[num - 1];
-                        const idx = computedRows.findIndex((r) => String(r.id) === String(matched?.id));
-                        if (matched) qeSelectItemRow(matched, idx);
-                      }
+                  <button
+                    type="button"
+                    onClick={() => setQeSearchMode('AUTO_FILL')}
+                    style={{
+                      padding: '0.45rem 0.7rem',
+                      borderRadius: '9px',
+                      border: qeSearchMode === 'AUTO_FILL' ? '2.5px solid #15803d' : '1.5px solid #86efac',
+                      background: qeSearchMode === 'AUTO_FILL' ? 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)' : '#dcfce7',
+                      color: qeSearchMode === 'AUTO_FILL' ? '#ffffff' : '#0f172a',
+                      fontWeight: '900',
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.5rem',
+                      boxShadow: qeSearchMode === 'AUTO_FILL' ? '0 4px 12px rgba(21, 128, 61, 0.35)' : 'none',
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const num = parseInt(qeSerialInput, 10);
-                        if (!isNaN(num) && num >= 1 && num <= computedRows.length) {
-                          const matched = computedRows.find((r, i) => Number(r.slNo || i + 1) === num) || computedRows[num - 1];
-                          const idx = computedRows.findIndex((r) => String(r.id) === String(matched?.id));
-                          if (matched) qeSelectItemRow(matched, idx);
-                        }
-                      }
-                    }}
-                    placeholder="🔍 Sl"
-                    style={{ width: '100%', padding: '0.52rem 0.4rem', borderRadius: '0.45rem', border: '2px solid #94a3b8', fontWeight: '900', fontSize: '1.02rem', textAlign: 'center', color: '#0f172a', boxSizing: 'border-box' }}
-                  />
+                  >
+                    <span style={{ fontSize: '1.1rem' }}>⚡</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.2 }}>
+                      <span>3. Auto Fill Entry</span>
+                      <span style={{ fontSize: '0.76rem', opacity: 0.92 }}>(தானியங்கி உள்ளீடு)</span>
+                    </div>
+                  </button>
+                </div>
 
-                  <div style={{ position: 'relative' }}>
-                    <input
-                      ref={qeItemSearchInputRef}
-                      type="text"
-                      value={qeItemSearch}
-                      onFocus={() => setQeDropdownOpen(true)}
-                      onBlur={() => setTimeout(() => setQeDropdownOpen(false), 180)}
-                      onChange={(e) => {
-                        setQeItemSearch(e.target.value);
-                        setQeDropdownOpen(true);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && qeFilteredItems.length > 0) {
-                          e.preventDefault();
-                          const first = qeFilteredItems[0];
-                          const idx = computedRows.findIndex((r) => String(r.id) === String(first.id));
-                          qeSelectItemRow(first, idx);
-                        }
-                      }}
-                      placeholder="🔍 Search Item Name..."
-                      style={{ width: '100%', padding: '0.52rem 0.7rem', borderRadius: '0.45rem', border: '2px solid #2563eb', fontWeight: '800', fontSize: '0.98rem', color: '#0f172a', boxSizing: 'border-box' }}
-                    />
+                {/* Row 3: Item Search (Left) + Serial No. Search (Center) + Unified Company / விலைப்புள்ளி தேர்வு * Dropdown (Right) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1.25fr) minmax(170px, 0.85fr) minmax(240px, 1.15fr)', gap: '0.65rem', alignItems: 'end' }}>
+                  {/* 1. Item Search / பொருள் தேடல் */}
+                  <div style={{ position: 'relative', backgroundColor: '#eff6ff', border: qeSearchMode === 'ITEM_NAME' ? '2px solid #7c3aed' : '1.5px solid #bfdbfe', borderRadius: '10px', padding: '0.42rem 0.65rem' }}>
+                    <label style={{ display: 'block', fontWeight: '900', fontSize: '0.82rem', color: '#0f172a', marginBottom: '4px' }}>
+                      Item Search / பொருள் தேடல்
+                    </label>
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        ref={qeItemSearchInputRef}
+                        type="text"
+                        value={qeItemSearch}
+                        onFocus={() => {
+                          setQeSearchMode('ITEM_NAME');
+                          setQeDropdownOpen(true);
+                        }}
+                        onBlur={() => setTimeout(() => setQeDropdownOpen(false), 180)}
+                        onChange={(e) => {
+                          setQeItemSearch(e.target.value);
+                          setQeDropdownOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && qeFilteredItems.length > 0) {
+                            e.preventDefault();
+                            const first = qeFilteredItems[0];
+                            const idx = computedRows.findIndex((r) => String(r.id) === String(first.id));
+                            qeSelectItemRow(first, idx);
+                          }
+                        }}
+                        placeholder="Type Item Name & Press Enter..."
+                        style={{ width: '100%', padding: '0.46rem 2.1rem 0.46rem 0.7rem', borderRadius: '7px', border: '1.5px solid #64748b', fontWeight: '800', fontSize: '0.94rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                      />
+                      <Search size={17} color="#475569" style={{ position: 'absolute', right: '9px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                    </div>
                     {qeDropdownOpen && qeFilteredItems.length > 0 && (
                       <div
                         style={{
                           position: 'absolute',
-                          top: '106%',
+                          top: '102%',
                           left: 0,
                           right: 0,
-                          zIndex: 60,
+                          zIndex: 80,
                           backgroundColor: '#ffffff',
                           border: '2px solid #1d4ed8',
-                          borderRadius: '0.5rem',
-                          maxHeight: '230px',
+                          borderRadius: '8px',
+                          maxHeight: '220px',
                           overflowY: 'auto',
-                          boxShadow: '0 14px 30px rgba(15, 23, 42, 0.25)',
+                          boxShadow: '0 14px 30px rgba(15, 23, 42, 0.28)',
                         }}
                       >
                         {qeFilteredItems.map((it) => {
@@ -6685,8 +6620,8 @@ export default function ManualTenderDashboard({
                                 qeSelectItemRow(it, realIdx);
                               }}
                               style={{
-                                padding: '0.48rem 0.7rem',
-                                fontSize: '0.88rem',
+                                padding: '0.46rem 0.7rem',
+                                fontSize: '0.86rem',
                                 fontWeight: isSel ? '900' : '700',
                                 backgroundColor: isSel ? '#1d4ed8' : '#ffffff',
                                 color: isSel ? '#ffffff' : '#0f172a',
@@ -6698,7 +6633,7 @@ export default function ManualTenderDashboard({
                               }}
                             >
                               <span>#{it.slNo || realIdx + 1}. {it.itemName}</span>
-                              <span style={{ opacity: 0.85, fontSize: '0.8rem' }}>{it.unit || 'No'}</span>
+                              <span style={{ opacity: 0.85, fontSize: '0.78rem' }}>{it.unit || 'No'}</span>
                             </div>
                           );
                         })}
@@ -6706,23 +6641,221 @@ export default function ManualTenderDashboard({
                     )}
                   </div>
 
-                  <div style={{ padding: '0.52rem 0.35rem', borderRadius: '0.45rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900', fontSize: '0.94rem', textAlign: 'center', color: '#0f172a' }}>
-                    {qeSelectedItemObj?.unit || '—'}
+                  {/* 2. Serial No. Search / வரிசை எண் தேடல் */}
+                  <div style={{ backgroundColor: '#eff6ff', border: qeSearchMode === 'SERIAL_NO' ? '2px solid #2563eb' : '1.5px solid #bfdbfe', borderRadius: '10px', padding: '0.42rem 0.65rem' }}>
+                    <label style={{ display: 'block', fontWeight: '900', fontSize: '0.8rem', color: '#0f172a', marginBottom: '4px', lineHeight: 1.2 }}>
+                      Serial No. Search / <span style={{ fontSize: '0.74rem' }}>வரிசை எண் தேடல்</span>
+                    </label>
+                    <input
+                      ref={qeSerialInputRef}
+                      type="number"
+                      min="1"
+                      max={computedRows.length}
+                      value={qeSerialInput}
+                      onFocus={() => setQeSearchMode('SERIAL_NO')}
+                      onChange={(e) => setQeSerialInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const num = parseInt(qeSerialInput, 10);
+                          if (!isNaN(num) && num >= 1 && num <= computedRows.length) {
+                            const matched = computedRows.find((r, i) => Number(r.slNo || i + 1) === num) || computedRows[num - 1];
+                            const idx = computedRows.findIndex((r) => String(r.id) === String(matched?.id));
+                            if (matched) qeSelectItemRow(matched, idx);
+                          }
+                        }
+                      }}
+                      placeholder={`1 – ${computedRows.length} (Enter)`}
+                      style={{ width: '100%', padding: '0.46rem 0.65rem', borderRadius: '7px', border: '1.5px solid #64748b', fontWeight: '900', fontSize: '0.96rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                    />
                   </div>
 
-                  <div style={{ padding: '0.52rem 0.35rem', borderRadius: '0.45rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900', fontSize: '0.98rem', textAlign: 'center', color: '#0f172a' }}>
-                    {qeSelectedItemObj?.requiredQty ?? 1}
+                  {/* 3. Unified Dropdown: Company / விலைப்புள்ளி தேர்வு * (1. TNMSC Rate, 2. Old Rate, 3.. Companies) */}
+                  <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.42rem 0.65rem' }}>
+                    <label style={{ display: 'block', fontWeight: '900', fontSize: '0.82rem', color: '#0f172a', marginBottom: '4px' }}>
+                      Company / விலைப்புள்ளி தேர்வு <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <select
+                      value={
+                        qeRateType === 'TNMSC'
+                          ? '__TNMSC__'
+                          : qeRateType === 'OLD'
+                            ? '__OLD__'
+                            : String(qeCompanyId || '')
+                      }
+                      disabled={Boolean(currentManualRecord.isLocked)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__TNMSC__') {
+                          setQeRateType('TNMSC');
+                          if (qeSelectedItemObj) setQeAmount(getExistingRateForMode(qeSelectedItemObj, 'TNMSC', qeCompanyId));
+                        } else if (val === '__OLD__') {
+                          setQeRateType('OLD');
+                          if (qeSelectedItemObj) setQeAmount(getExistingRateForMode(qeSelectedItemObj, 'OLD', qeCompanyId));
+                        } else {
+                          setQeRateType('COMPANY');
+                          setQeCompanyId(val);
+                          if (qeSelectedItemObj) setQeAmount(getExistingRateForMode(qeSelectedItemObj, 'COMPANY', val));
+                        }
+                        qeFocusAmount();
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '0.46rem 0.7rem',
+                        borderRadius: '7px',
+                        border: '1.5px solid #1d4ed8',
+                        fontWeight: '900',
+                        fontSize: '0.94rem',
+                        color: '#0f172a',
+                        backgroundColor: '#ffffff',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <option value="__TNMSC__">TNMSC Rate</option>
+                      <option value="__OLD__">Old Rate</option>
+                      {(currentManualRecord.companies || []).map((c) => (
+                        <option key={c.id} value={String(c.id)}>
+                          {c.name || c.label || c.id}
+                        </option>
+                      ))}
+                    </select>
                   </div>
+                </div>
 
-                  <div style={{ padding: '0.52rem 0.4rem', borderRadius: '0.45rem', border: '1.5px solid #c084fc', backgroundColor: '#f3e8ff', fontWeight: '900', fontSize: '0.98rem', textAlign: 'center', color: '#6b21a8' }}>
-                    {Number(qeSelectedItemObj?.tnmscRate || 0).toFixed(2)}
+                {/* Auto Fill Range Bar (Shown when Mode 3 Auto Fill Entry is active) */}
+                {qeSearchMode === 'AUTO_FILL' && (
+                  <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '10px', padding: '0.45rem 0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem' }}>
+                    <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#14532d' }}>
+                      ⚡ Auto Fill Range / தானியங்கி வரம்பு (1 – {computedRows.length}) :
+                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <input
+                        type="number"
+                        min="1"
+                        max={computedRows.length}
+                        value={qeAutoStartSl}
+                        onChange={(e) => setQeAutoStartSl(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleStartAutoFillRange(); } }}
+                        placeholder="From"
+                        style={{ width: '82px', padding: '0.38rem', borderRadius: '6px', border: '1.5px solid #16a34a', fontWeight: '900', textAlign: 'center', fontSize: '0.9rem' }}
+                      />
+                      <span style={{ fontWeight: '800', color: '#14532d' }}>to</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max={computedRows.length}
+                        value={qeAutoEndSl}
+                        onChange={(e) => setQeAutoEndSl(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleStartAutoFillRange(); } }}
+                        placeholder={String(computedRows.length)}
+                        style={{ width: '82px', padding: '0.38rem', borderRadius: '6px', border: '1.5px solid #16a34a', fontWeight: '900', textAlign: 'center', fontSize: '0.9rem' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleStartAutoFillRange}
+                        style={{ padding: '0.42rem 1rem', borderRadius: '7px', border: 'none', background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)', color: '#ffffff', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer' }}
+                      >
+                        ▶ Start Auto Fill
+                      </button>
+                    </div>
                   </div>
+                )}
 
-                  <div style={{ padding: '0.52rem 0.4rem', borderRadius: '0.45rem', border: '1.5px solid #fbbf24', backgroundColor: '#fef3c7', fontWeight: '900', fontSize: '0.98rem', textAlign: 'center', color: '#92400e' }}>
-                    {Number(qeSelectedItemObj?.oldRate || 0).toFixed(2)}
-                  </div>
+                {/* Row 4: Clean 6-Column Bilingual Item Details Table */}
+                <div style={{ border: '1.5px solid #93c5fd', borderRadius: '9px', overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#13408f', color: '#ffffff', fontSize: '0.84rem' }}>
+                        <th style={{ padding: '0.45rem 0.4rem', textAlign: 'center', width: '88px', borderRight: '1px solid rgba(255,255,255,0.22)' }}>
+                          <div>Sl.No.</div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.9 }}>வரிசை எண்</div>
+                        </th>
+                        <th style={{ padding: '0.45rem 0.75rem', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.22)' }}>
+                          Item Name / பொருள் பெயர்
+                        </th>
+                        <th style={{ padding: '0.45rem 0.45rem', textAlign: 'center', width: '95px', borderRight: '1px solid rgba(255,255,255,0.22)' }}>
+                          <div>Unit</div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.9 }}>அளவு</div>
+                        </th>
+                        <th style={{ padding: '0.45rem 0.45rem', textAlign: 'center', width: '85px', borderRight: '1px solid rgba(255,255,255,0.22)' }}>
+                          <div>Qty</div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.9 }}>அளவு</div>
+                        </th>
+                        <th style={{ padding: '0.45rem 0.55rem', textAlign: 'center', width: '150px', borderRight: '1px solid rgba(255,255,255,0.22)' }}>
+                          TNMSC Rate (₹)
+                        </th>
+                        <th style={{ padding: '0.45rem 0.55rem', textAlign: 'center', width: '160px' }}>
+                          <div>Old Rate (₹)</div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.9 }}>(முந்தைய விலை)</div>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr style={{ backgroundColor: '#ffffff', fontSize: '0.96rem', fontWeight: '800', color: '#0f172a' }}>
+                        <td style={{ padding: '0.52rem 0.4rem', textAlign: 'center', borderRight: '1px solid #cbd5e1', fontSize: '1.05rem', fontWeight: '900' }}>
+                          {activeSlNo}
+                        </td>
+                        <td style={{ padding: '0.45rem 0.75rem', borderRight: '1px solid #cbd5e1' }}>
+                          <div style={{ padding: '0.35rem 0.65rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>
+                            {qeSelectedItemObj?.itemName || '—'}
+                          </div>
+                        </td>
+                        <td style={{ padding: '0.45rem 0.45rem', textAlign: 'center', borderRight: '1px solid #cbd5e1' }}>
+                          <div style={{ padding: '0.35rem 0.4rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#ffffff' }}>
+                            {qeSelectedItemObj?.unit || 'Nos'}
+                          </div>
+                        </td>
+                        <td style={{ padding: '0.45rem 0.45rem', textAlign: 'center', borderRight: '1px solid #cbd5e1' }}>
+                          <div style={{ padding: '0.35rem 0.4rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#ffffff' }}>
+                            {qeSelectedItemObj?.requiredQty ?? 1}
+                          </div>
+                        </td>
+                        <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right', borderRight: '1px solid #cbd5e1' }}>
+                          <div style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#e2e8f0', color: '#0f172a' }}>
+                            {Number(qeSelectedItemObj?.tnmscRate || 0).toFixed(2)}
+                          </div>
+                        </td>
+                        <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right' }}>
+                          <div style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#e2e8f0', color: '#0f172a' }}>
+                            {Number(qeSelectedItemObj?.oldRate || 0).toFixed(2)}
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
 
-                  {/* Active Rate Input: Yellow background + Bold Red text */}
+                {/* Row 5: Sleek Horizontal Light-Blue Rate Entry Row (Enter விலைப்புள்ளி Rate (₹) | Badge | Input) */}
+                <div
+                  style={{
+                    backgroundColor: '#e0f2fe',
+                    border: '2px solid #60a5fa',
+                    borderRadius: '12px',
+                    padding: '0.6rem 1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                  }}
+                >
+                  <span style={{ fontWeight: '900', fontSize: '1.08rem', color: '#1e3a8a' }}>
+                    Enter விலைப்புள்ளி Rate (₹)
+                  </span>
+                  <span style={{ fontWeight: '900', color: '#1e3a8a' }}>|</span>
+                  <span
+                    style={{
+                      background: 'linear-gradient(180deg, #1d4ed8 0%, #0b3b91 100%)',
+                      color: '#ffffff',
+                      padding: '0.35rem 1.15rem',
+                      borderRadius: '7px',
+                      fontWeight: '900',
+                      fontSize: '0.92rem',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    {activeRateBadgeLabel}
+                  </span>
                   <input
                     ref={qeAmountInputRef}
                     type="number"
@@ -6737,90 +6870,117 @@ export default function ManualTenderDashboard({
                         handleQeQuickSave();
                       }
                     }}
-                    placeholder="Enter Rate"
-                    style={{ width: '100%', padding: '0.52rem 0.6rem', borderRadius: '0.45rem', border: '2.5px solid #f59e0b', backgroundColor: '#fde047', fontWeight: '900', fontSize: '1.15rem', textAlign: 'center', color: '#dc2626', boxSizing: 'border-box' }}
+                    placeholder="0.00"
+                    style={{
+                      width: '210px',
+                      padding: '0.45rem 0.9rem',
+                      borderRadius: '9px',
+                      border: '2.5px solid #2563eb',
+                      backgroundColor: '#ffffff',
+                      fontWeight: '900',
+                      fontSize: '1.4rem',
+                      textAlign: 'center',
+                      color: '#0f172a',
+                      boxShadow: '0 2px 10px rgba(37, 99, 235, 0.16)',
+                      boxSizing: 'border-box',
+                    }}
                   />
-
-                  <div style={{ padding: '0.52rem 0.45rem', borderRadius: '0.45rem', border: '2px solid #93c5fd', backgroundColor: '#eff6ff', fontWeight: '900', fontSize: '1.05rem', textAlign: 'center', color: '#1d4ed8' }}>
-                    {liveTotalAmt.toFixed(2)}
-                  </div>
                 </div>
-              </div>
 
-              {/* Row 5: Focused 2-Row Preview Table — Shown ONLY in Full Screen Mode (avoids duplicating full table in normal view) */}
-              {isComparativeFullScreen && (
-              <div style={{ border: '1.5px solid #93c5fd', borderRadius: '0.55rem', overflow: 'hidden' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.92rem' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#0d3b8e', color: '#ffffff' }}>
-                      <th style={{ padding: '0.45rem 0.5rem', textAlign: 'center', width: '90px', borderRight: '1px solid rgba(255,255,255,0.2)' }}>SL.No.</th>
-                      <th style={{ padding: '0.45rem 0.7rem', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Item Name</th>
-                      <th style={{ padding: '0.45rem 0.5rem', textAlign: 'center', width: '95px', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Unit</th>
-                      <th style={{ padding: '0.45rem 0.5rem', textAlign: 'center', width: '85px', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Qty</th>
-                      <th style={{ padding: '0.45rem 0.6rem', textAlign: 'center', width: '145px', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Rate (₹)</th>
-                      <th style={{ padding: '0.45rem 0.6rem', textAlign: 'center', width: '150px' }}>Amount (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {twoPreviewRows.map((pRow, pIdx) => {
-                      const isActiveCursorRow = pIdx === 0;
-                      const slText = String(pRow.slNo || safeIdx + pIdx + 1).padStart(4, '0');
-                      const rVal = isActiveCursorRow
-                        ? (qeAmount !== '' ? Number(qeAmount) || 0 : Number(getExistingRateForMode(pRow, qeRateType, qeCompanyId) || 0))
-                        : Number(getExistingRateForMode(pRow, qeRateType, qeCompanyId) || 0);
-                      const aVal = rVal * (Number(pRow.requiredQty) || 1);
-                      return (
-                        <tr
-                          key={pRow.id || pIdx}
-                          onClick={() => qeSelectItemRow(pRow, safeIdx + pIdx)}
-                          style={{
-                            cursor: 'pointer',
-                            backgroundColor: isActiveCursorRow ? '#fde047' : '#ffffff',
-                            color: isActiveCursorRow ? '#dc2626' : '#0f172a',
-                            fontWeight: isActiveCursorRow ? '900' : '700',
-                            borderBottom: '1px solid #e2e8f0',
-                          }}
-                        >
-                          <td style={{ padding: '0.48rem 0.5rem', textAlign: 'center', color: isActiveCursorRow ? '#0f172a' : '#334155', fontWeight: '900' }}>{slText}</td>
-                          <td style={{ padding: '0.48rem 0.7rem', textAlign: 'left' }}>{pRow.itemName}</td>
-                          <td style={{ padding: '0.48rem 0.5rem', textAlign: 'center' }}>{pRow.unit || '—'}</td>
-                          <td style={{ padding: '0.48rem 0.5rem', textAlign: 'center' }}>{pRow.requiredQty ?? 1}</td>
-                          <td style={{ padding: '0.48rem 0.6rem', textAlign: 'center' }}>{rVal.toFixed(2)}</td>
-                          <td style={{ padding: '0.48rem 0.6rem', textAlign: 'center' }}>{aVal.toFixed(2)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              )}
+                {/* Row 6: Full-Width Light Green Success + Next Item Banner */}
+                {qeSuccessBanner && (
+                  <div
+                    style={{
+                      backgroundColor: '#dcfce7',
+                      border: '2px solid #4ade80',
+                      color: '#14532d',
+                      borderRadius: '10px',
+                      padding: '0.52rem 1rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.75rem',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}>
+                      <CheckCircle2 size={24} color="#16a34a" />
+                      <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                        <span style={{ fontWeight: '900', fontSize: '0.96rem', color: '#14532d' }}>Saved Successfully!</span>
+                        <span style={{ fontWeight: '800', fontSize: '0.8rem', color: '#166534' }}>வெற்றிகரமாகச் சேமிக்கப்பட்டது</span>
+                      </div>
+                    </div>
+                    <div style={{ borderLeft: '2px solid #86efac', paddingLeft: '0.75rem', display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                      <span style={{ fontWeight: '900', fontSize: '0.94rem', color: '#0f172a' }}>
+                        Next Item : {activeSlNo}
+                      </span>
+                      <span style={{ fontWeight: '800', fontSize: '0.78rem', color: '#334155' }}>
+                        அடுத்த பொருள் (வரிசை எண்) : {activeSlNo}
+                      </span>
+                    </div>
+                    <span style={{ backgroundColor: '#ffffff', border: '1.5px solid #4ade80', color: '#15803d', borderRadius: '999px', padding: '0.25rem 0.8rem', fontWeight: '900', fontSize: '0.82rem' }}>
+                      ({qeSuccessBanner.elapsed || '1 sec'}) ✓
+                    </span>
+                  </div>
+                )}
 
-              {/* Row 6: Bottom Action Bar — Save (Enter/F8) | Clear | Success Pill | Next Item (Auto) */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                {/* Row 7: 4 Large Bilingual Action Buttons (Previous | Save (Enter) | Clear (F4) | Close (Esc)) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem', marginTop: '0.1rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prevIdx = safeIdx - 1 >= 0 ? safeIdx - 1 : computedRows.length - 1;
+                      qeSelectItemRow(computedRows[prevIdx], prevIdx);
+                    }}
+                    style={{
+                      padding: '0.55rem 1rem',
+                      borderRadius: '10px',
+                      border: '2px solid #60a5fa',
+                      backgroundColor: '#eff6ff',
+                      color: '#0f172a',
+                      fontWeight: '900',
+                      fontSize: '0.92rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.55rem',
+                    }}
+                  >
+                    <ArrowLeft size={18} color="#1d4ed8" />
+                    <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.15 }}>
+                      <span>Previous</span>
+                      <span style={{ fontSize: '0.78rem', color: '#1e3a8a' }}>(முந்தையது)</span>
+                    </div>
+                  </button>
+
                   <button
                     type="button"
                     disabled={Boolean(currentManualRecord.isLocked)}
                     onClick={handleQeQuickSave}
                     style={{
-                      minWidth: '190px',
-                      padding: '0.6rem 1.5rem',
-                      borderRadius: '0.55rem',
-                      border: 'none',
-                      background: currentManualRecord.isLocked ? '#94a3b8' : 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                      padding: '0.55rem 1rem',
+                      borderRadius: '10px',
+                      border: '2px solid #15803d',
+                      background: currentManualRecord.isLocked ? '#94a3b8' : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
                       color: '#ffffff',
                       fontWeight: '900',
-                      fontSize: '1.04rem',
+                      fontSize: '0.96rem',
                       cursor: currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '0.5rem',
-                      boxShadow: currentManualRecord.isLocked ? 'none' : '0 4px 12px rgba(21, 128, 61, 0.38)',
+                      gap: '0.55rem',
+                      boxShadow: currentManualRecord.isLocked ? 'none' : '0 4px 12px rgba(21, 128, 61, 0.35)',
                     }}
                   >
-                    <Save size={19} /> Save (Enter / F8)
+                    <Save size={20} />
+                    <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.15 }}>
+                      <span>Save <span style={{ color: '#fef08a' }}>(Enter)</span></span>
+                      <span style={{ fontSize: '0.78rem', color: '#dcfce7' }}>(சேமிக்க)</span>
+                    </div>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -6829,76 +6989,55 @@ export default function ManualTenderDashboard({
                       qeFocusAmount();
                     }}
                     style={{
-                      minWidth: '120px',
-                      padding: '0.58rem 1.2rem',
-                      borderRadius: '0.55rem',
-                      border: '2px solid #dc2626',
-                      backgroundColor: '#ffffff',
-                      color: '#dc2626',
+                      padding: '0.55rem 1rem',
+                      borderRadius: '10px',
+                      border: '2px solid #94a3b8',
+                      backgroundColor: '#f8fafc',
+                      color: '#0f172a',
                       fontWeight: '900',
-                      fontSize: '0.96rem',
+                      fontSize: '0.92rem',
                       cursor: 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '0.4rem',
+                      gap: '0.55rem',
                     }}
                   >
-                    <RotateCcw size={17} /> Clear
+                    <X size={18} color="#334155" />
+                    <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.15 }}>
+                      <span>Clear (F4)</span>
+                      <span style={{ fontSize: '0.78rem', color: '#475569' }}>(அழி)</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQeMiniScreenOpen(false);
+                      if (isComparativeFullScreen) setIsComparativeFullScreen(false);
+                    }}
+                    style={{
+                      padding: '0.55rem 1rem',
+                      borderRadius: '10px',
+                      border: '2px solid #fca5a5',
+                      backgroundColor: '#fef2f2',
+                      color: '#b91c1c',
+                      fontWeight: '900',
+                      fontSize: '0.92rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.55rem',
+                    }}
+                  >
+                    <X size={18} color="#dc2626" />
+                    <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: 1.15 }}>
+                      <span>Close (Esc)</span>
+                      <span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(மூடு)</span>
+                    </div>
                   </button>
                 </div>
-
-                {qeSuccessBanner && (
-                  <div
-                    style={{
-                      flex: '1 1 260px',
-                      backgroundColor: '#16a34a',
-                      color: '#ffffff',
-                      borderRadius: '999px',
-                      padding: '0.45rem 1rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '0.5rem',
-                      fontWeight: '900',
-                      fontSize: '0.88rem',
-                    }}
-                  >
-                    <span>
-                      ✓ Saved Successfully ! {qeSuccessBanner.text} <span style={{ color: '#fef08a' }}>({qeSuccessBanner.elapsed})</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setQeSuccessBanner(null)}
-                      style={{ background: 'transparent', border: 'none', color: '#ffffff', fontWeight: '900', cursor: 'pointer' }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextIdx = safeIdx + 1 < computedRows.length ? safeIdx + 1 : 0;
-                    qeSelectItemRow(computedRows[nextIdx], nextIdx);
-                  }}
-                  style={{
-                    padding: '0.58rem 1.25rem',
-                    borderRadius: '0.55rem',
-                    border: '2px solid #1d4ed8',
-                    backgroundColor: '#eff6ff',
-                    color: '#1d4ed8',
-                    fontWeight: '900',
-                    fontSize: '0.94rem',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                  }}
-                >
-                  <Search size={16} /> Next Item (Auto)
-                </button>
               </div>
             </div>
             );
