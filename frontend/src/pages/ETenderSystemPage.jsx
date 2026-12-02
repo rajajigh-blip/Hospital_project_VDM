@@ -46,7 +46,8 @@ import {
   RotateCcw,
   Calendar,
   Check,
-  X
+  X,
+  LogOut
 } from 'lucide-react';
 import CompanyManagementPage from './CompanyManagementPage';
 import ManualTenderDashboard from './ManualTenderDashboard';
@@ -13794,38 +13795,41 @@ export default function ETenderSystemPage() {
             </div>
           </div>
 
-          {/* Right: Hospital Building Visual Banner */}
-          <div
-            style={{
-              background: 'linear-gradient(180deg, #bae6fd 0%, #f1f5f9 65%, #cbd5e1 100%)',
-              borderRadius: '10px',
-              border: '2px solid rgba(255,255,255,0.7)',
-              padding: '0.5rem 1rem',
-              minWidth: '230px',
-              textAlign: 'center',
-              boxShadow: '0 4px 10px rgba(0,0,0,0.2)',
-            }}
-          >
-            <div
+          {/* Right: Prominent Red LOGOUT Button (Every Page Top-Right) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.removeItem('tenderToken');
+                  localStorage.removeItem('jwtToken');
+                  localStorage.removeItem('token');
+                  localStorage.removeItem('user');
+                  sessionStorage.clear();
+                } catch {}
+                navigate('/tender-login', { replace: true });
+              }}
+              title="Logout safely to Login Page"
               style={{
-                backgroundColor: '#f8fafc',
-                border: '1px solid #94a3b8',
-                borderRadius: '4px',
-                padding: '0.25rem 0.5rem',
-                display: 'inline-block',
-                marginBottom: '0.25rem',
+                backgroundColor: '#dc2626',
+                color: '#ffffff',
+                border: '2px solid #fca5a5',
+                borderRadius: '10px',
+                padding: '0.62rem 1.35rem',
+                fontWeight: '900',
+                fontSize: '0.96rem',
+                letterSpacing: '0.05em',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                boxShadow: '0 4px 12px rgba(220, 38, 38, 0.45)',
+                whiteSpace: 'nowrap',
               }}
             >
-              <div style={{ fontSize: '0.6rem', fontWeight: '900', color: '#0f172a', letterSpacing: '0.03em' }}>
-                GOVERNMENT HOSPITAL
-              </div>
-              <div style={{ fontSize: '0.55rem', fontWeight: '800', color: '#1e3a8a' }}>VIRUDHACHALAM</div>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', marginTop: '2px' }}>
-              <span style={{ width: '18px', height: '22px', backgroundColor: '#334155', borderRadius: '2px' }} />
-              <span style={{ width: '28px', height: '22px', backgroundColor: '#0284c7', borderRadius: '2px' }} />
-              <span style={{ width: '18px', height: '22px', backgroundColor: '#334155', borderRadius: '2px' }} />
-            </div>
+              <LogOut size={18} />
+              <span>LOGOUT</span>
+            </button>
           </div>
         </div>
       </header>

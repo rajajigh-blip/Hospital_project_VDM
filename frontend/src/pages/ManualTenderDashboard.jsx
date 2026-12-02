@@ -1529,6 +1529,8 @@ export default function ManualTenderDashboard({
 
   // COMPARATIVE STATEMENT – 1-SECOND QUICK ENTRY (Search By Item Name / Serial No. + Enter Save + Auto Next Item)
   const [isComparativeFullScreen, setIsComparativeFullScreen] = useState(false);
+  const [qeMiniScreenOpen, setQeMiniScreenOpen] = useState(false);
+  const [viewFullItemNameModal, setViewFullItemNameModal] = useState(null);
   const [qeSearchMode, setQeSearchMode] = useState('ITEM_NAME'); // 'ITEM_NAME' | 'SERIAL_NO' | 'AUTO_FILL'
   const [qeRateType, setQeRateType] = useState('COMPANY'); // 'COMPANY' | 'TNMSC' | 'OLD'
   const [qeAutoStartSl, setQeAutoStartSl] = useState('1');
@@ -1538,8 +1540,10 @@ export default function ManualTenderDashboard({
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'Escape' && isComparativeFullScreen) {
-        setIsComparativeFullScreen(false);
+      if (e.key === 'Escape') {
+        if (viewFullItemNameModal) setViewFullItemNameModal(null);
+        else if (qeMiniScreenOpen) setQeMiniScreenOpen(false);
+        else if (isComparativeFullScreen) setIsComparativeFullScreen(false);
       } else if (e.key === 'F8') {
         e.preventDefault();
         if (typeof handleQeQuickSaveRef.current === 'function') {
@@ -1549,7 +1553,7 @@ export default function ManualTenderDashboard({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isComparativeFullScreen]);
+  }, [isComparativeFullScreen, qeMiniScreenOpen, viewFullItemNameModal]);
   const [qeCompanyId, setQeCompanyId] = useState('');
   const [qeItemSearch, setQeItemSearch] = useState('');
   const [qeSerialInput, setQeSerialInput] = useState('');
@@ -2725,8 +2729,9 @@ export default function ManualTenderDashboard({
       r3.alignment = { horizontal: 'center', vertical: 'middle' };
       ws.getRow(3).height = 22;
 
-      // Rows 5-7: Metadata (Ref No, Period, Ward, 4 Dates, Total Items & Total Companies)
-      const periodLine = `${currentManualRecord.quotationPeriod || ''} | From: ${currentManualRecord.periodFromDate || ''} To: ${currentManualRecord.periodToDate || ''} | FY ${currentManualRecord.financialYear || ''}`;
+      // Rows 5-7: Metadata (Ref No, Period DD/MM/YYYY to DD/MM/YYYY, Ward, 4 Dates, Total Items & Total Companies)
+      const fmtSlashExcel = (v) => String(v || '').trim().replace(/[-.]/g, '/');
+      const periodLine = `${fmtSlashExcel(currentManualRecord.periodFromDate)} to ${fmtSlashExcel(currentManualRecord.periodToDate)} (${currentManualRecord.quotationPeriod || ''} | FY ${currentManualRecord.financialYear || ''})`;
       ws.getCell(5, 1).value = 'Reference No.';
       ws.getCell(5, 2).value = `${currentManualRecord.referenceNo || ''} — ${currentManualRecord.wardName || ''}`;
       ws.getCell(5, 5).value = 'Quotation Call Date';
@@ -3056,7 +3061,8 @@ export default function ManualTenderDashboard({
         doc.text(`COMPARATIVE STATEMENT  |  ${sectionLabel}`, pageW / 2, 19.8, { align: 'center' });
 
         // Compact Metadata Strip (rendered via HiDPI Canvas so Tamil Ward/Ref names like "பொதுப்பிரிவு" render 100% crisply!)
-        const refLine = `Ref: ${currentManualRecord.referenceNo || ''}  |  Ward: ${currentManualRecord.wardName || ''}  |  Period: ${currentManualRecord.periodFromDate || ''} to ${currentManualRecord.periodToDate || ''}`;
+        const fmtSlashPdf = (v) => String(v || '').trim().replace(/[-.]/g, '/');
+        const refLine = `Ref: ${currentManualRecord.referenceNo || ''}  |  Ward: ${currentManualRecord.wardName || ''}  |  Period: ${fmtSlashPdf(currentManualRecord.periodFromDate)} to ${fmtSlashPdf(currentManualRecord.periodToDate)}`;
         const dateLine = `Call: ${currentManualRecord.quotationDate || ''}  |  Last: ${currentManualRecord.lastDateForReceipt || ''}  |  CS/Open: ${currentManualRecord.comparativeDate || ''}  |  Items: ${rows.length}  |  Companies: ${comps.length}`;
         if (hasNonAscii(refLine)) {
           const refImg = renderCrispTextImage({ text: refLine, widthMm: usableW, heightMm: 4.5, fontSizePt: 8.2, bold: true, color: '#0f172a', align: 'left' });
@@ -5869,71 +5875,42 @@ export default function ManualTenderDashboard({
                 Period <span style={{ color: '#dc2626' }}>*</span>
               </span>
               <span style={{ fontWeight: '900' }}>:</span>
-              {refProp ? (
-                <span style={{ fontWeight: '800', fontSize: '0.85rem', color: '#0f172a' }}>
-                  {currentManualRecord.quotationPeriod} (FY {currentManualRecord.financialYear}: {currentManualRecord.periodFromDate} to {currentManualRecord.periodToDate})
-                </span>
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap', width: '100%' }}>
-                  <select
-                    required
-                    value={currentManualRecord.financialYear || '2026-2027'}
-                    disabled={isTopHalfRedRoundLocked}
-                    onChange={(e) => handleFinancialYearSelectionChange(e.target.value)}
-                    title="Financial Year (April to March)"
+              {(() => {
+                const fmtSlashDmy = (val) => {
+                  const s = String(val || '').trim();
+                  if (!s) return '';
+                  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+                  return s.replace(/[-.]/g, '/');
+                };
+                const fromSlash = fmtSlashDmy(currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom);
+                const toSlash = fmtSlashDmy(currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo);
+                const periodText =
+                  fromSlash && toSlash
+                    ? `${fromSlash} to ${toSlash}`
+                    : currentManualRecord.quotationPeriod || `FY ${currentManualRecord.financialYear || '2026-2027'}`;
+                return (
+                  <input
+                    type="text"
+                    readOnly
+                    disabled
+                    value={periodText}
+                    title="Period is auto-fetched from Tender Call for Details (Read-Only)"
                     style={{
-                      flex: '0 0 auto',
-                      padding: '4px 10px',
+                      width: '100%',
+                      padding: '5px 10px',
                       borderRadius: '5px',
-                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.83rem',
-                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                      border: '1.5px solid #94a3b8',
+                      fontWeight: '900',
+                      fontSize: '0.86rem',
+                      backgroundColor: '#e2e8f0',
+                      color: '#0f172a',
+                      cursor: 'not-allowed',
+                      boxSizing: 'border-box',
                     }}
-                  >
-                    {FINANCIAL_YEAR_OPTIONS.map((fy) => (
-                      <option key={fy} value={fy}>
-                        FY {fy}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={currentManualRecord.quotationPeriod}
-                    disabled={isTopHalfRedRoundLocked}
-                    onChange={(e) => handleQuotationPeriodSelectionChange(e.target.value)}
-                    style={{
-                      flex: '1 1 auto',
-                      minWidth: '140px',
-                      padding: '4px 8px',
-                      borderRadius: '5px',
-                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.83rem',
-                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    <optgroup label="Half-Yearly Selection (Financial Year: April to March)">
-                      {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Half-Yearly Selection').map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.value}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Quarter-wise Selection (Financial Year: April to March)">
-                      {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Quarter-wise Selection').map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.value}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </div>
-              )}
+                  />
+                );
+              })()}
             </div>
           </div>
 
@@ -5957,375 +5934,95 @@ export default function ManualTenderDashboard({
           </div>
           )}
 
-          {/* 3. First Save Button (Top Half), 4. Lock Button & Reject / Delete Button (Placed below Ward near Reference No. section) */}
+          {/* 3 Equal-Width Full-Row Buttons ONLY: Comparative Excel Download | PDF Download | Full Screen */}
           {!refProp && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '2px' }}>
-              <div
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: '0.65rem',
+                width: '100%',
+              }}
+            >
+              <button
+                type="button"
+                disabled={currentManualRecord.isClearedState}
+                onClick={handleDownloadComparativeExcel}
+                title="Download complete Comparative Statement in .xlsx format"
                 style={{
-                  display: 'flex',
+                  width: '100%',
+                  backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#15803d',
+                  color: '#ffffff',
+                  border: currentManualRecord.isClearedState ? '2px solid #64748b' : '2px solid #166534',
+                  borderRadius: '8px',
+                  padding: '0.6rem 1rem',
+                  fontWeight: '900',
+                  fontSize: '0.92rem',
+                  cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '0.55rem',
-                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  boxShadow: currentManualRecord.isClearedState ? 'none' : '0 3px 10px rgba(21, 128, 61, 0.32)',
                 }}
               >
-                {(() => {
-                  const cleanCurrentRef = extractCleanRefNo(currentManualRecord.referenceNo || '');
-                  const sqlSavedRowForCurrentRef = (quotationDateSettingsList || []).find(
-                    (r) =>
-                      cleanCurrentRef &&
-                      extractCleanRefNo(r?.referenceNo || '').toLowerCase() === cleanCurrentRef.toLowerCase() &&
-                      String(r?.saveStatus || '').toUpperCase() === 'SAVED'
-                  );
-                  const isRedBoxSavedInDb =
-                    Boolean(sqlSavedRowForCurrentRef) ||
-                    (currentManualRecord.dateSaveStatus === 'Saved' && isTopHalfAlreadySaved);
-                  const isEverythingSavedUnchanged =
-                    isRedBoxSavedInDb &&
-                    !currentManualRecord.isEditModeUnlockedForSave &&
-                    !isTopHalfModifiedAfterSave &&
-                    !isBottomHalfModifiedAfterSave;
-                  const isFirstSaveDisabled =
-                    Boolean(currentManualRecord.isLocked) ||
-                    currentManualRecord.isClearedState ||
-                    isSavingTopHalf ||
-                    isEverythingSavedUnchanged;
-                  return (
-                    <button
-                      type="button"
-                      disabled={isFirstSaveDisabled}
-                      onClick={handleSaveQuotationDatesToSql}
-                      title={
-                        currentManualRecord.isLocked
-                          ? 'Comparative Statement is Locked in SQL Database (Read-Only)'
-                          : isEverythingSavedUnchanged
-                          ? `Reference No. ${cleanCurrentRef} விவரங்கள் ஏற்கனவே PostgreSQL Database-ல் சேமிக்கப்பட்டுவிட்டன (Save Disabled — Duplicate அனுமதியில்லை)`
-                          : 'Save Reference No., Quotation Period, Financial Year, From/To Date, Ward & All 4 Dates permanently in PostgreSQL Database'
-                      }
-                      style={{
-                        backgroundColor: isFirstSaveDisabled ? '#94a3b8' : '#16a34a',
-                        color: '#ffffff',
-                        border: isFirstSaveDisabled ? '2px solid #64748b' : '2px solid #15803d',
-                        borderRadius: '6px',
-                        padding: '5px 16px',
-                        fontWeight: '900',
-                        fontSize: '0.84rem',
-                        cursor: isFirstSaveDisabled ? 'not-allowed' : 'pointer',
-                        opacity: isFirstSaveDisabled ? 0.72 : 1,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        boxShadow: isFirstSaveDisabled ? 'none' : '0 2px 5px rgba(22, 163, 74, 0.25)',
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      <Save size={14} />{' '}
-                      {isSavingTopHalf
-                        ? 'Saving...'
-                        : isEverythingSavedUnchanged
-                        ? '✓ Saved'
-                        : 'Save'}
-                    </button>
-                  );
-                })()}
+                <FileSpreadsheet size={17} />
+                <span>Comparative Excel Download</span>
+                <Download size={16} />
+              </button>
 
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={handleLockQuotationDates}
-                  style={{
-                    backgroundColor: currentManualRecord.isLocked ? '#dc2626' : '#052e5c',
-                    color: '#ffffff',
-                    border: currentManualRecord.isLocked ? '2px solid #991b1b' : '2px solid #04244b',
-                    borderRadius: '6px',
-                    padding: '5px 16px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    boxShadow: '0 2px 5px rgba(5, 46, 92, 0.25)',
-                  }}
-                >
-                  {currentManualRecord.isLocked ? (
-                    <>
-                      <Lock size={14} /> Locked (Unlock)
-                    </>
-                  ) : (
-                    <>
-                      <Lock size={14} /> Lock
-                    </>
-                  )}
-                </button>
+              <button
+                type="button"
+                disabled={currentManualRecord.isClearedState}
+                onClick={handleDownloadComparativeVerticalPdf}
+                title="Download Comparative Statement PDF"
+                style={{
+                  width: '100%',
+                  backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#dc2626',
+                  color: '#ffffff',
+                  border: currentManualRecord.isClearedState ? '2px solid #64748b' : '2px solid #991b1b',
+                  borderRadius: '8px',
+                  padding: '0.6rem 1rem',
+                  fontWeight: '900',
+                  fontSize: '0.92rem',
+                  cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  boxShadow: currentManualRecord.isClearedState ? 'none' : '0 3px 10px rgba(220, 38, 38, 0.32)',
+                }}
+              >
+                <FileText size={17} />
+                <span>PDF Download</span>
+                <Download size={16} />
+              </button>
 
-                {(isTopHalfAlreadySaved || currentManualRecord.isLocked) && (
-                  <span
-                    style={{
-                      fontSize: '0.74rem',
-                      fontWeight: '900',
-                      color: '#15803d',
-                      backgroundColor: '#dcfce7',
-                      border: '1px solid #86efac',
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                    }}
-                  >
-                    ✓ SQL Saved {currentManualRecord.isLocked ? '• 🔒 Locked (Read-Only)' : ''}
-                  </span>
-                )}
-
-                {!currentManualRecord.isLocked && (isTopHalfModifiedAfterSave || isBottomHalfModifiedAfterSave) && (
-                  <span
-                    style={{
-                      fontSize: '0.72rem',
-                      fontWeight: '800',
-                      color: '#1d4ed8',
-                      backgroundColor: '#dbeafe',
-                      border: '1px solid #93c5fd',
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                    }}
-                  >
-                    ✏️ Modified – Click Save
-                  </span>
-                )}
-
-                {/* Reject / Delete Button – Enabled for Draft, Saved, Locked & Approved Quotation References */}
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={handleOpenRejectDeleteModal}
-                  title="Reject or Delete the selected Quotation Reference (Works for Draft, Saved, Locked & Approved records; preserves historical Audit History)"
-                  style={{
-                    backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#ffffff',
-                    color: currentManualRecord.isClearedState ? '#64748b' : '#dc2626',
-                    border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #dc2626',
-                    borderRadius: '6px',
-                    padding: '5px 14px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    boxShadow: currentManualRecord.isClearedState
-                      ? 'none'
-                      : '0 2px 5px rgba(220, 38, 38, 0.18)',
-                  }}
-                >
-                  <Trash2 size={14} /> Reject / Delete
-                </button>
-
-                {/* 🔴 Cancel All Button – Cancels all items under the selected Quotation Reference Number & removes its table */}
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={handleOpenCancelAllModal}
-                  title="Cancel All items under the selected Quotation Reference Number and remove its table permanently"
-                  style={{
-                    backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
-                    color: '#ffffff',
-                    border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
-                    borderRadius: '6px',
-                    padding: '5px 15px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: currentManualRecord.isClearedState
-                      ? 'none'
-                      : '0 2px 6px rgba(220, 38, 38, 0.3)',
-                  }}
-                >
-                  <X size={14} /> Cancel All
-                </button>
-
-                {/* Show / Hide Comparative Statement Button – Left Side Only */}
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={handleToggleHideQuotationDates}
-                  title={
-                    currentManualRecord.isComparativeHidden
-                      ? 'Show Comparative Statement section (All saved data is preserved)'
-                      : 'Hide the Comparative Statement section without deleting any data'
-                  }
-                  style={{
-                    backgroundColor: currentManualRecord.isComparativeHidden ? '#0284c7' : '#dc2626',
-                    color: '#ffffff',
-                    border: currentManualRecord.isComparativeHidden ? '2px solid #0369a1' : '2px solid #991b1b',
-                    borderRadius: '6px',
-                    padding: '5px 14px',
-                    fontWeight: '900',
-                    fontSize: '0.8rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: '0 2px 5px rgba(220, 38, 38, 0.25)',
-                  }}
-                >
-                  {currentManualRecord.isComparativeHidden ? <Eye size={14} /> : <EyeOff size={14} />}
-                  <span>Show / Hide Comparative Statement</span>
-                </button>
-
-                {/* ✏️ Edit Button – Enables editing of Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹) & Company Quoted Rate (₹) before Lock */}
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState || Boolean(currentManualRecord.isLocked)}
-                  onClick={handleToggleComparativeEditMode}
-                  title={
-                    currentManualRecord.isLocked
-                      ? 'Comparative Statement is Locked (Read-Only). Unlock first to edit.'
-                      : 'Edit Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹) & Company Quoted Rate (₹)'
-                  }
-                  style={{
-                    backgroundColor:
-                      currentManualRecord.isClearedState || currentManualRecord.isLocked
-                        ? '#cbd5e1'
-                        : '#ffffff',
-                    color:
-                      currentManualRecord.isClearedState || currentManualRecord.isLocked
-                        ? '#64748b'
-                        : '#b91c1c',
-                    border:
-                      currentManualRecord.isClearedState || currentManualRecord.isLocked
-                        ? '2px solid #94a3b8'
-                        : '2px solid #dc2626',
-                    borderRadius: '6px',
-                    padding: '5px 16px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor:
-                      currentManualRecord.isClearedState || currentManualRecord.isLocked
-                        ? 'not-allowed'
-                        : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow:
-                      currentManualRecord.isClearedState || currentManualRecord.isLocked
-                        ? 'none'
-                        : '0 2px 5px rgba(220, 38, 38, 0.2)',
-                  }}
-                >
-                  <Edit3 size={14} />
-                  <span>Edit</span>
-                </button>
-
-                {/* Marker C: Green Comparative Excel Download Button (.xlsx with all live companies, items, rates & L1 formulas) */}
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={handleDownloadComparativeExcel}
-                  title="Download complete Comparative Statement in .xlsx format (all companies, items, rates, L1 & totals)"
-                  style={{
-                    backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#15803d',
-                    color: '#ffffff',
-                    border: currentManualRecord.isClearedState ? '2px solid #64748b' : '2px solid #166534',
-                    borderRadius: '7px',
-                    padding: '5px 15px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    boxShadow: currentManualRecord.isClearedState ? 'none' : '0 2px 8px rgba(21, 128, 61, 0.32)',
-                  }}
-                >
-                  <FileSpreadsheet size={15} />
-                  <span>Comparative Excel</span>
-                  <Download size={15} />
-                </button>
-
-                {/* Comparative Statement – 90° Vertical Header Multi-Page PDF Download Button */}
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={handleDownloadComparativeVerticalPdf}
-                  title="Download Comparative Statement PDF (90° Vertical Headers, Full Item Details on Page 1 & Companies on subsequent pages)"
-                  style={{
-                    backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#dc2626',
-                    color: '#ffffff',
-                    border: currentManualRecord.isClearedState ? '2px solid #64748b' : '2px solid #991b1b',
-                    borderRadius: '7px',
-                    padding: '5px 15px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: currentManualRecord.isClearedState ? 'none' : '0 2px 8px rgba(220, 38, 38, 0.32)',
-                  }}
-                >
-                  <FileText size={15} />
-                  <span>PDF Download</span>
-                  <Download size={14} />
-                </button>
-
-                {/* Full Screen Toggle for Comparative Statement – Quick Entry & Table */}
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={() => setIsComparativeFullScreen((prev) => !prev)}
-                  title="Open Comparative Statement & Quick Entry in Full Screen"
-                  style={{
-                    backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#0f294a',
-                    color: '#ffffff',
-                    border: '2px solid #1e3a8a',
-                    borderRadius: '7px',
-                    padding: '5px 14px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: '0 2px 8px rgba(15, 41, 74, 0.3)',
-                  }}
-                >
-                  <Maximize2 size={14} />
-                  <span>Full Screen</span>
-                </button>
-              </div>
-
-              {topHalfSaveBannerMsg && (
-                <div
-                  style={{
-                    backgroundColor: '#dcfce7',
-                    color: '#14532d',
-                    border: '1.5px solid #22c55e',
-                    borderRadius: '6px',
-                    padding: '4px 10px',
-                    fontSize: '0.76rem',
-                    fontWeight: '900',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                  }}
-                >
-                  <span>{topHalfSaveBannerMsg}</span>
-                  <button
-                    type="button"
-                    onClick={() => setTopHalfSaveBannerMsg('')}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: '#14532d',
-                      fontWeight: '900',
-                      cursor: 'pointer',
-                      padding: '0 4px',
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                disabled={currentManualRecord.isClearedState}
+                onClick={() => setIsComparativeFullScreen((prev) => !prev)}
+                title="Open Comparative Statement & Quick Entry in Full Screen"
+                style={{
+                  width: '100%',
+                  backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#0f294a',
+                  color: '#ffffff',
+                  border: '2px solid #1e3a8a',
+                  borderRadius: '8px',
+                  padding: '0.6rem 1rem',
+                  fontWeight: '900',
+                  fontSize: '0.92rem',
+                  cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  boxShadow: '0 3px 10px rgba(15, 41, 74, 0.32)',
+                }}
+              >
+                <Maximize2 size={17} />
+                <span>Full Screen</span>
+              </button>
             </div>
           )}
         </div>
@@ -6499,30 +6196,110 @@ export default function ManualTenderDashboard({
             </div>
           )}
           <div style={isComparativeFullScreen ? { flex: '1 1 auto', display: 'flex', flexDirection: 'column', padding: '0.7rem 1rem', overflow: 'auto', minHeight: 0 } : undefined}>
-          {/* Markers A & B: Purple Horizontal Scroll Bar with « (Left) and » (Right) Quick Scroll Buttons */}
+          {/* 3 INPUT METHODS LAUNCHER BAR (Clicking any opens the Top Half-Height Mini Input Screen) */}
+          {!refProp && !currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && !isComparativeFullScreen && (
+            <div
+              style={{
+                backgroundColor: '#ffffff',
+                border: '2px solid #93c5fd',
+                borderRadius: '0.75rem',
+                padding: '0.6rem 0.85rem',
+                marginBottom: '0.6rem',
+                boxShadow: '0 3px 10px rgba(15, 41, 74, 0.08)',
+              }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.6rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQeSearchMode('ITEM_NAME');
+                    setQeMiniScreenOpen(true);
+                    setTimeout(() => qeItemSearchInputRef.current?.focus(), 60);
+                  }}
+                  style={{
+                    padding: '0.6rem 1rem',
+                    borderRadius: '999px',
+                    border: qeMiniScreenOpen && qeSearchMode === 'ITEM_NAME' ? '2.5px solid #4c1d95' : '2px solid #c4b5fd',
+                    background: qeMiniScreenOpen && qeSearchMode === 'ITEM_NAME' ? 'linear-gradient(180deg, #7e22ce 0%, #581c87 100%)' : '#f5f3ff',
+                    color: qeMiniScreenOpen && qeSearchMode === 'ITEM_NAME' ? '#ffffff' : '#4c1d95',
+                    fontWeight: '900',
+                    fontSize: '0.92rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 6px rgba(88, 28, 135, 0.16)',
+                  }}
+                >
+                  🔍 1. Item Search (பொருள்தேடல்)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQeSearchMode('SERIAL_NO');
+                    setQeMiniScreenOpen(true);
+                    setTimeout(() => { qeSerialInputRef.current?.focus(); qeSerialInputRef.current?.select(); }, 60);
+                  }}
+                  style={{
+                    padding: '0.6rem 1rem',
+                    borderRadius: '999px',
+                    border: qeMiniScreenOpen && qeSearchMode === 'SERIAL_NO' ? '2.5px solid #1e3a8a' : '2px solid #93c5fd',
+                    background: qeMiniScreenOpen && qeSearchMode === 'SERIAL_NO' ? 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)' : '#eff6ff',
+                    color: qeMiniScreenOpen && qeSearchMode === 'SERIAL_NO' ? '#ffffff' : '#1e3a8a',
+                    fontWeight: '900',
+                    fontSize: '0.92rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 6px rgba(29, 78, 216, 0.16)',
+                  }}
+                >
+                  # 2. Serial No. Search (வரிசை எண் தேடல்)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQeSearchMode('AUTO_FILL');
+                    setQeMiniScreenOpen(true);
+                  }}
+                  style={{
+                    padding: '0.6rem 1rem',
+                    borderRadius: '999px',
+                    border: qeMiniScreenOpen && qeSearchMode === 'AUTO_FILL' ? '2.5px solid #14532d' : '2px solid #86efac',
+                    background: qeMiniScreenOpen && qeSearchMode === 'AUTO_FILL' ? 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)' : '#f0fdf4',
+                    color: qeMiniScreenOpen && qeSearchMode === 'AUTO_FILL' ? '#ffffff' : '#14532d',
+                    fontWeight: '900',
+                    fontSize: '0.92rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 6px rgba(21, 128, 61, 0.16)',
+                  }}
+                >
+                  ⚡ 3. Auto Fill Entry (அனைத்து பொருட்கள்)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Left & Right Side Navigation Arrows Row (Single Row immediately above Comparative Statement Table) */}
           {!refProp && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.55rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '0.55rem' }}>
               <button
                 type="button"
                 onClick={() => compTableScrollRef.current?.scrollBy({ left: -420, behavior: 'smooth' })}
-                title="Scroll Table Left"
-                style={{ width: '30px', height: '30px', borderRadius: '50%', border: 'none', backgroundColor: '#7e22ce', color: '#ffffff', fontWeight: '900', fontSize: '0.95rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 2px 6px rgba(126, 34, 206, 0.3)' }}
+                title="Scroll Left (முந்தைய பதிவுகளுக்குச் செல்ல)"
+                style={{ width: '34px', height: '34px', borderRadius: '50%', border: 'none', backgroundColor: '#7e22ce', color: '#ffffff', fontWeight: '900', fontSize: '1.05rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 2px 6px rgba(126, 34, 206, 0.35)' }}
               >
-                «
+                ←
               </button>
               <div style={{ flex: 1, height: '6px', borderRadius: '999px', background: 'linear-gradient(90deg, #7e22ce 0%, #9333ea 50%, #7e22ce 100%)' }} />
               <button
                 type="button"
                 onClick={() => compTableScrollRef.current?.scrollBy({ left: 420, behavior: 'smooth' })}
-                title="Scroll Table Right"
-                style={{ width: '30px', height: '30px', borderRadius: '50%', border: 'none', backgroundColor: '#7e22ce', color: '#ffffff', fontWeight: '900', fontSize: '0.95rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 2px 6px rgba(126, 34, 206, 0.3)' }}
+                title="Scroll Right (அடுத்த பதிவுகளுக்குச் செல்ல)"
+                style={{ width: '34px', height: '34px', borderRadius: '50%', border: 'none', backgroundColor: '#7e22ce', color: '#ffffff', fontWeight: '900', fontSize: '1.05rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 2px 6px rgba(126, 34, 206, 0.35)' }}
               >
-                »
+                →
               </button>
             </div>
           )}
-          {/* COMPARATIVE STATEMENT – UNIFIED QUICK ENTRY PANEL (Item Search | Serial No. | Auto Fill Range | Rate Type | 2-Row Preview) */}
-          {!currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && (() => {
+
+          {/* MINI INPUT SCREEN (Opens Top Half-Height ~50vh on clicking any Input Method, or Inline in Full Screen) */}
+          {!currentManualRecord.isClearedState && Array.isArray(computedRows) && computedRows.length > 0 && (qeMiniScreenOpen || isComparativeFullScreen) && (() => {
             const activeQeComp = (currentManualRecord.companies || []).find((c) => String(c.id) === String(qeCompanyId)) || (currentManualRecord.companies || [])[0];
             const compShortLabel = activeQeComp ? String(activeQeComp.shortHeaderName || activeQeComp.name || activeQeComp.label || 'Company').slice(0, 14) : 'Company';
             const activeIdx = computedRows.findIndex((r) => String(r.id) === String(qeSelectedItemObj?.id));
@@ -6536,22 +6313,91 @@ export default function ManualTenderDashboard({
                   : `Rate – ${compShortLabel} (₹)`;
             const liveNumRate = Number(qeAmount || 0) || 0;
             const liveTotalAmt = liveNumRate * (Number(qeSelectedItemObj?.requiredQty) || 1);
+            const isFloatingMini = qeMiniScreenOpen && !isComparativeFullScreen;
             return (
             <div
-              style={{
-                backgroundColor: '#ffffff',
-                border: '2px solid #1d4ed8',
-                borderRadius: '0.75rem',
-                padding: '0.8rem 0.95rem',
-                marginBottom: '0.85rem',
-                boxShadow: '0 6px 18px rgba(15, 41, 74, 0.12)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.65rem',
-                width: '100%',
-                boxSizing: 'border-box',
-              }}
+              style={
+                isFloatingMini
+                  ? {
+                      position: 'fixed',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      zIndex: 99985,
+                      height: '50vh',
+                      minHeight: '360px',
+                      maxHeight: '540px',
+                      overflowY: 'auto',
+                      backgroundColor: '#ffffff',
+                      borderBottom: '4px solid #1d4ed8',
+                      borderRadius: '0 0 18px 18px',
+                      padding: '0.85rem 1.25rem',
+                      boxShadow: '0 16px 40px rgba(15, 23, 42, 0.32)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.7rem',
+                      width: '100%',
+                      boxSizing: 'border-box',
+                    }
+                  : {
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #1d4ed8',
+                      borderRadius: '0.75rem',
+                      padding: '0.8rem 0.95rem',
+                      marginBottom: '0.85rem',
+                      boxShadow: '0 6px 18px rgba(15, 41, 74, 0.12)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.65rem',
+                      width: '100%',
+                      boxSizing: 'border-box',
+                    }
+              }
             >
+              {isFloatingMini && (
+                <div
+                  style={{
+                    background: 'linear-gradient(90deg, #052e5c 0%, #1d4ed8 100%)',
+                    color: '#ffffff',
+                    padding: '0.55rem 0.95rem',
+                    borderRadius: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: '900', fontSize: '1.05rem' }}>
+                      ⚡ Comparative Statement – Mini Input Screen
+                    </span>
+                    <span style={{ backgroundColor: '#fde047', color: '#0f172a', padding: '2px 10px', borderRadius: '999px', fontWeight: '900', fontSize: '0.82rem' }}>
+                      Ref: {currentManualRecord.referenceNo}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQeMiniScreenOpen(false)}
+                    title="Close Mini Input Screen (Esc)"
+                    style={{
+                      backgroundColor: '#dc2626',
+                      color: '#ffffff',
+                      border: '2px solid #fca5a5',
+                      borderRadius: '8px',
+                      padding: '0.35rem 0.95rem',
+                      fontWeight: '900',
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <X size={16} /> Close
+                  </button>
+                </div>
+              )}
               {/* Row 1: 3 Mode Pills (1. Item Search -> 2. Serial No. Search -> 3. Auto Fill Entry) */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr auto 1fr', gap: '0.5rem', alignItems: 'center' }}>
                 <button
@@ -6561,13 +6407,13 @@ export default function ManualTenderDashboard({
                     setTimeout(() => qeItemSearchInputRef.current?.focus(), 20);
                   }}
                   style={{
-                    padding: '0.48rem 0.8rem',
+                    padding: '0.55rem 0.85rem',
                     borderRadius: '999px',
                     border: qeSearchMode === 'ITEM_NAME' ? '2.5px solid #4c1d95' : '1.5px solid #c4b5fd',
                     background: qeSearchMode === 'ITEM_NAME' ? 'linear-gradient(180deg, #7e22ce 0%, #581c87 100%)' : '#f5f3ff',
                     color: qeSearchMode === 'ITEM_NAME' ? '#ffffff' : '#4c1d95',
                     fontWeight: '900',
-                    fontSize: '0.88rem',
+                    fontSize: '0.92rem',
                     cursor: 'pointer',
                   }}
                 >
@@ -6581,13 +6427,13 @@ export default function ManualTenderDashboard({
                     setTimeout(() => { qeSerialInputRef.current?.focus(); qeSerialInputRef.current?.select(); }, 20);
                   }}
                   style={{
-                    padding: '0.48rem 0.8rem',
+                    padding: '0.55rem 0.85rem',
                     borderRadius: '999px',
                     border: qeSearchMode === 'SERIAL_NO' ? '2.5px solid #1e3a8a' : '1.5px solid #93c5fd',
                     background: qeSearchMode === 'SERIAL_NO' ? 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)' : '#eff6ff',
                     color: qeSearchMode === 'SERIAL_NO' ? '#ffffff' : '#1e3a8a',
                     fontWeight: '900',
-                    fontSize: '0.88rem',
+                    fontSize: '0.92rem',
                     cursor: 'pointer',
                   }}
                 >
@@ -6598,13 +6444,13 @@ export default function ManualTenderDashboard({
                   type="button"
                   onClick={() => setQeSearchMode('AUTO_FILL')}
                   style={{
-                    padding: '0.48rem 0.8rem',
+                    padding: '0.55rem 0.85rem',
                     borderRadius: '999px',
                     border: qeSearchMode === 'AUTO_FILL' ? '2.5px solid #14532d' : '1.5px solid #86efac',
                     background: qeSearchMode === 'AUTO_FILL' ? 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)' : '#f0fdf4',
                     color: qeSearchMode === 'AUTO_FILL' ? '#ffffff' : '#14532d',
                     fontWeight: '900',
-                    fontSize: '0.88rem',
+                    fontSize: '0.92rem',
                     cursor: 'pointer',
                   }}
                 >
@@ -7058,6 +6904,83 @@ export default function ManualTenderDashboard({
             );
           })()}
 
+        {/* View Full Item Name Modal Popup */}
+        {viewFullItemNameModal && (
+          <div
+            onClick={() => setViewFullItemNameModal(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 99998,
+              backgroundColor: 'rgba(15, 23, 42, 0.55)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1rem',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: '#ffffff',
+                border: '2.5px solid #1d4ed8',
+                borderRadius: '14px',
+                maxWidth: '540px',
+                width: '100%',
+                overflow: 'hidden',
+                boxShadow: '0 20px 45px rgba(15, 23, 42, 0.35)',
+              }}
+            >
+              <div
+                style={{
+                  background: 'linear-gradient(90deg, #052e5c 0%, #1d4ed8 100%)',
+                  color: '#ffffff',
+                  padding: '0.75rem 1.1rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span style={{ fontWeight: '900', fontSize: '0.96rem' }}>
+                  👁 Item Full Details (Sl. No. {viewFullItemNameModal.slNo})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setViewFullItemNameModal(null)}
+                  style={{ background: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '3px 10px', fontWeight: '900', cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.92rem' }}>
+                <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: '800', color: '#1e40af', marginBottom: '3px' }}>FULL ITEM NAME</div>
+                  <div style={{ fontSize: '1.02rem', fontWeight: '900', color: '#0f172a', wordBreak: 'break-word' }}>
+                    {viewFullItemNameModal.itemName}
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontWeight: '800', color: '#334155' }}>
+                  <div>Unit: <span style={{ color: '#0f172a' }}>{viewFullItemNameModal.unit}</span></div>
+                  <div>Required Qty: <span style={{ color: '#0f172a' }}>{viewFullItemNameModal.qty}</span></div>
+                  <div>TNMSC Rate: <span style={{ color: '#7e22ce' }}>₹ {viewFullItemNameModal.tnmscRate}</span></div>
+                  <div>Old Rate: <span style={{ color: '#9a3412' }}>₹ {viewFullItemNameModal.oldRate}</span></div>
+                  <div>Lowest Rate: <span style={{ color: '#15803d' }}>₹ {viewFullItemNameModal.lowestRate}</span></div>
+                  <div>Selected Company: <span style={{ color: '#0f172a' }}>{viewFullItemNameModal.selectedCompany}</span></div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setViewFullItemNameModal(null)}
+                    style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.45rem 1.25rem', fontWeight: '900', cursor: 'pointer' }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div ref={compTableScrollRef} style={{ overflowX: 'auto' }}>
         <table
           style={{
@@ -7332,14 +7255,55 @@ export default function ManualTenderDashboard({
                       {idx + 1}
                     </td>
                     <td
+                      title={row.itemName}
                       style={{
                         padding: '7px 10px',
                         border: '1px solid #64748b',
                         fontWeight: '900',
                         color: '#0f172a',
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      {row.itemName}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <span>
+                          {String(row.itemName || '').length > 10
+                            ? `${String(row.itemName || '').slice(0, 10)}...`
+                            : row.itemName}
+                        </span>
+                        {!refProp && String(row.itemName || '').length > 10 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewFullItemNameModal({
+                                slNo: idx + 1,
+                                itemName: row.itemName,
+                                unit: row.unit || 'No',
+                                qty: row.requiredQty ?? 1,
+                                tnmscRate: row.tnmscRate || '0.00',
+                                oldRate: row.oldRate || '0.00',
+                                lowestRate: row.lowestRate || '—',
+                                selectedCompany: row.selectedCompany || '—',
+                              })
+                            }
+                            title="View Full Item Name"
+                            style={{
+                              backgroundColor: '#eff6ff',
+                              color: '#1d4ed8',
+                              border: '1px solid #93c5fd',
+                              borderRadius: '5px',
+                              padding: '1px 7px',
+                              fontSize: '0.72rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                            }}
+                          >
+                            <Eye size={12} /> View
+                          </button>
+                        )}
+                      </div>
                     </td>
 
                     {/* 1. Editable Unit Column */}
@@ -8826,7 +8790,7 @@ export default function ManualTenderDashboard({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* ── TOP-LEFT CORNER WINDOW NAVIGATION BUTTONS (1. Tender Call for Details as First Button) ── */}
+      {/* ── TOP-LEFT CORNER UNIFORM TAB NAVIGATION BUTTONS (All Uniform Color; Active Tab Bright Highlight) ── */}
       <div
         style={{
           display: 'flex',
@@ -8841,19 +8805,16 @@ export default function ManualTenderDashboard({
         }}
       >
         {[
-          { id: 'TENDER_CALL_DETAILS', label: '📅 1. Tender Call for Details', color: '#854d0e', activeBg: '#facc15', activeText: '#0f172a', bg: '#fef08a', border: '#eab308' },
-          { id: 'ADD_COMPANY', label: '2. Add Company', color: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd' },
-          { id: 'COMPARATIVE_STATEMENT', label: '3. Comparative Statement', color: '#581c87', activeBg: '#581c87', activeText: '#ffffff', bg: '#e0f2fe', border: '#7dd3fc' },
-          { id: 'LETTERS', label: '4. Letters (Quotation / CS / Supply Order)', color: '#9d174d', bg: '#fdf2f8', border: '#f9a8d4' },
+          { id: 'TENDER_CALL_DETAILS', label: '1. Tender Call for Details' },
+          { id: 'ADD_COMPANY', label: '2. Add Company' },
+          { id: 'COMPARATIVE_STATEMENT', label: '3. Comparative Statement' },
+          { id: 'LETTERS', label: '4. Letters (Quotation / CS / Supply Order)' },
           {
             id: 'APPROVED_RATE_LIST',
             label: `5. Approved Price List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
-            color: '#15803d',
-            bg: '#dcfce7',
-            border: '#86efac',
           },
-          { id: 'DATE_SETTINGS', label: '6. Quotation Date Settings', color: '#16365c', bg: '#f1f5f9', border: '#94a3b8' },
-          { id: 'AUDIT_HISTORY', label: '7. Audit History', color: '#0f766e', bg: '#f0fdfa', border: '#5eead4' },
+          { id: 'DATE_SETTINGS', label: '6. Quotation Date Settings' },
+          { id: 'AUDIT_HISTORY', label: '7. Audit History' },
         ].map((winBtn) => {
           const isActive = activeManualWindow === winBtn.id;
           return (
@@ -8862,18 +8823,19 @@ export default function ManualTenderDashboard({
               type="button"
               onClick={() => setActiveManualWindow(winBtn.id)}
               style={{
-                backgroundColor: isActive ? (winBtn.activeBg || winBtn.color) : winBtn.bg,
-                color: isActive ? (winBtn.activeText || '#ffffff') : winBtn.color,
-                border: `2px solid ${isActive ? (winBtn.id === 'COMPARATIVE_STATEMENT' ? '#eab308' : winBtn.border) : winBtn.border}`,
+                backgroundColor: isActive ? '#1d4ed8' : '#e0f2fe',
+                color: isActive ? '#ffffff' : '#0f3a6b',
+                border: `2px solid ${isActive ? '#3b82f6' : '#93c5fd'}`,
                 borderRadius: '8px',
-                padding: '0.45rem 0.9rem',
+                padding: '0.48rem 0.95rem',
                 fontWeight: '900',
-                fontSize: '0.82rem',
+                fontSize: '0.83rem',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                boxShadow: isActive ? '0 3px 8px rgba(15, 23, 42, 0.22)' : 'none',
+                filter: isActive ? 'brightness(1.12)' : 'none',
+                boxShadow: isActive ? '0 0 0 3px rgba(59, 130, 246, 0.35), 0 4px 12px rgba(29, 78, 216, 0.35)' : 'none',
                 transition: 'all 0.15s ease',
               }}
             >
@@ -9255,7 +9217,7 @@ export default function ManualTenderDashboard({
               </div>
             </div>
 
-            {/* Action Buttons Row (Save, Lock, Save & Lock Dates, SQL Saved, Reject/Delete, Cancel All) */}
+            {/* Action Buttons Row: Save & Lock Dates | Reject / Delete | Cancel All ONLY (Saved, Lock & Workflow Strip Removed) */}
             <div
               style={{
                 padding: '0.75rem 1.25rem 0.95rem',
@@ -9266,50 +9228,7 @@ export default function ManualTenderDashboard({
                 gap: '0.6rem',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  disabled={isFirstSaveDisabled}
-                  onClick={handleSaveQuotationDatesToSql}
-                  style={{
-                    backgroundColor: isFirstSaveDisabled ? '#94a3b8' : '#16a34a',
-                    color: '#ffffff',
-                    border: isFirstSaveDisabled ? '2px solid #64748b' : '2px solid #15803d',
-                    borderRadius: '6px',
-                    padding: '6px 16px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: isFirstSaveDisabled ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                  }}
-                >
-                  <Save size={14} />{' '}
-                  {isSavingTopHalf ? 'Saving...' : isEverythingSavedUnchanged ? '✓ Saved' : 'Save'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={currentManualRecord.isClearedState}
-                  onClick={handleLockQuotationDates}
-                  style={{
-                    backgroundColor: currentManualRecord.isLocked ? '#dc2626' : '#052e5c',
-                    color: '#ffffff',
-                    border: currentManualRecord.isLocked ? '2px solid #991b1b' : '2px solid #04244b',
-                    borderRadius: '6px',
-                    padding: '6px 16px',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                  }}
-                >
-                  <Lock size={14} /> {currentManualRecord.isLocked ? 'Locked (Unlock)' : 'Lock'}
-                </button>
-
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   disabled={isSixDatesLocked || currentManualRecord.isClearedState}
@@ -9319,33 +9238,17 @@ export default function ManualTenderDashboard({
                     color: '#ffffff',
                     border: isSixDatesLocked ? '1.5px solid #94a3b8' : '1.5px solid #166534',
                     borderRadius: '6px',
-                    padding: '6px 14px',
+                    padding: '7px 16px',
                     fontWeight: '900',
-                    fontSize: '0.82rem',
+                    fontSize: '0.85rem',
                     cursor: isSixDatesLocked ? 'not-allowed' : 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '5px',
+                    gap: '6px',
                   }}
                 >
                   {isSixDatesLocked ? '🔒 Dates Locked ✓' : '🔒 Save & Lock Dates'}
                 </button>
-
-                {(isTopHalfAlreadySaved || currentManualRecord.isLocked) && (
-                  <span
-                    style={{
-                      fontSize: '0.78rem',
-                      fontWeight: '900',
-                      color: '#15803d',
-                      backgroundColor: '#dcfce7',
-                      border: '1px solid #86efac',
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                    }}
-                  >
-                    ✓ SQL Saved {currentManualRecord.isLocked ? '• 🔒 Locked (Read-Only)' : ''}
-                  </span>
-                )}
 
                 <button
                   type="button"
@@ -9356,9 +9259,9 @@ export default function ManualTenderDashboard({
                     color: currentManualRecord.isClearedState ? '#64748b' : '#dc2626',
                     border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #dc2626',
                     borderRadius: '6px',
-                    padding: '6px 14px',
+                    padding: '6px 15px',
                     fontWeight: '900',
-                    fontSize: '0.84rem',
+                    fontSize: '0.85rem',
                     cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -9377,9 +9280,9 @@ export default function ManualTenderDashboard({
                     color: '#ffffff',
                     border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
                     borderRadius: '6px',
-                    padding: '6px 14px',
+                    padding: '6px 15px',
                     fontWeight: '900',
-                    fontSize: '0.84rem',
+                    fontSize: '0.85rem',
                     cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -9415,32 +9318,6 @@ export default function ManualTenderDashboard({
                   </button>
                 </div>
               )}
-
-              {/* Compact Tamil Workflow Strip */}
-              <div
-                style={{
-                  backgroundColor: '#fefce8',
-                  border: '1px solid #fde047',
-                  borderRadius: '8px',
-                  padding: '0.55rem 0.85rem',
-                  fontSize: '0.8rem',
-                  fontWeight: '800',
-                  color: '#713f12',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                }}
-              >
-                <span style={{ backgroundColor: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
-                  செயல்முறை (Workflow):
-                </span>
-                <span>1️⃣ Tender Call for Details-ல் Reference No., Period & 4 தேதிகளைப் பதிவு செய்து Save செய்யவும்</span>
-                <span>→</span>
-                <span>2️⃣ Add Company-ல் நிறுவனங்களைச் சேர்க்கவும்</span>
-                <span>→</span>
-                <span>3️⃣ Comparative Statement-ல் விலை (Rate) உள்ளிட்டு L1 ஒப்பிட்டு Excel / PDF எடுக்கவும்.</span>
-              </div>
             </div>
           </div>
         );
