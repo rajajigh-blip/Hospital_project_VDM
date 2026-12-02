@@ -27,6 +27,8 @@ import {
   AlertCircle,
   Edit3,
   FileSpreadsheet,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import {
   fetchMasterCompanies,
@@ -1526,7 +1528,17 @@ export default function ManualTenderDashboard({
   }, [winningCompanyGroups, selectedSupplyOrderCompany]);
 
   // COMPARATIVE STATEMENT – 1-SECOND QUICK ENTRY (Search By Item Name / Serial No. + Enter Save + Auto Next Item)
+  const [isComparativeFullScreen, setIsComparativeFullScreen] = useState(false);
   const [qeSearchMode, setQeSearchMode] = useState('ITEM_NAME'); // 'ITEM_NAME' | 'SERIAL_NO'
+
+  useEffect(() => {
+    if (!isComparativeFullScreen) return;
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setIsComparativeFullScreen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [isComparativeFullScreen]);
   const [qeCompanyId, setQeCompanyId] = useState('');
   const [qeItemSearch, setQeItemSearch] = useState('');
   const [qeSerialInput, setQeSerialInput] = useState('');
@@ -6256,6 +6268,31 @@ export default function ManualTenderDashboard({
                   <span>PDF Download</span>
                   <Download size={14} />
                 </button>
+
+                {/* Full Screen Toggle for Comparative Statement – Quick Entry & Table */}
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={() => setIsComparativeFullScreen((prev) => !prev)}
+                  title="Open Comparative Statement & Quick Entry in Full Screen"
+                  style={{
+                    backgroundColor: currentManualRecord.isClearedState ? '#94a3b8' : '#0f294a',
+                    color: '#ffffff',
+                    border: '2px solid #1e3a8a',
+                    borderRadius: '7px',
+                    padding: '5px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 2px 8px rgba(15, 41, 74, 0.3)',
+                  }}
+                >
+                  <Maximize2 size={14} />
+                  <span>Full Screen</span>
+                </button>
               </div>
 
               {topHalfSaveBannerMsg && (
@@ -6495,7 +6532,73 @@ export default function ManualTenderDashboard({
           No active Quotation Reference Number table is currently displayed. Select an active Reference Number above or forward a verified requirement from Chief Pharmacist Dashboard.
         </div>
       ) : !currentManualRecord.isComparativeHidden || Boolean(refProp) ? (
-        <div style={{ padding: '0.75rem 1.1rem' }}>
+        <div
+          style={
+            isComparativeFullScreen
+              ? {
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 99990,
+                  width: '100vw',
+                  height: '100vh',
+                  backgroundColor: '#f8fafc',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                }
+              : { padding: '0.75rem 1.1rem' }
+          }
+        >
+          {isComparativeFullScreen && (
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #052e5c 0%, #1e3a8a 100%)',
+                color: '#ffffff',
+                padding: '0.6rem 1.1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.6rem',
+                flexShrink: 0,
+                boxShadow: '0 3px 10px rgba(5, 46, 92, 0.3)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: '900', fontSize: '1.02rem' }}>
+                  GOVERNMENT HOSPITAL, VIRUDHACHALAM — COMPARATIVE STATEMENT – QUICK ENTRY
+                </span>
+                <span style={{ backgroundColor: '#facc15', color: '#052e5c', padding: '0.18rem 0.65rem', borderRadius: '999px', fontWeight: '900', fontSize: '0.78rem' }}>
+                  {currentManualRecord.referenceNo}
+                </span>
+              </div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleDownloadComparativeExcel}
+                  style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.38rem 0.8rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  <FileSpreadsheet size={14} /> Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadComparativeVerticalPdf}
+                  style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.38rem 0.8rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  <FileText size={14} /> PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsComparativeFullScreen(false)}
+                  style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '2px solid #fca5a5', borderRadius: '6px', padding: '0.36rem 0.9rem', fontWeight: '900', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  title="Exit Full Screen (Esc)"
+                >
+                  <Minimize2 size={14} /> Exit Full Screen
+                </button>
+              </div>
+            </div>
+          )}
+          <div style={isComparativeFullScreen ? { flex: '1 1 auto', display: 'flex', flexDirection: 'column', padding: '0.7rem 1rem', overflow: 'auto', minHeight: 0 } : undefined}>
           {/* Markers A & B: Purple Horizontal Scroll Bar with « (Left) and » (Right) Quick Scroll Buttons */}
           {!refProp && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.55rem' }}>
@@ -7645,6 +7748,7 @@ export default function ManualTenderDashboard({
               </div>
             ))}
           </div>
+        </div>
         </div>
         </div>
       ) : (
