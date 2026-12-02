@@ -4,7 +4,7 @@ import {
   FileEdit, BarChart3, Database, BookOpen, User, Briefcase,
   Building2, BedDouble, Save, RotateCcw, CheckCircle, AlertTriangle,
   Copy, QrCode, FileDown, FileSpreadsheet, Search, ExternalLink, RefreshCw,
-  Smartphone, Monitor, Lock, Unlock, Calendar, Keyboard
+  Smartphone, Monitor, Lock, Unlock, Calendar, Keyboard, Plus, Eye, X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -82,11 +82,18 @@ const LOCAL_MIRROR_KEY = 'ghvdm_rr_register_receiving_entries_v1';
 const formatDateDMY = (val) => {
   if (!val) return '—';
   const s = String(val).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    const [y, m, d] = s.substring(0, 10).split('-');
-    return `${d}/${m}/${y}`;
-  }
+  if (!s || s === '—' || s === '-') return '—';
+  const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (iso) return `${iso[3].padStart(2, '0')}/${iso[2].padStart(2, '0')}/${iso[1]}`;
+  const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
   return s;
+};
+
+const trunc10 = (val) => {
+  const s = String(val || '').trim();
+  if (!s) return '—';
+  return s.length > 10 ? `${s.slice(0, 10)}...` : s;
 };
 
 const autoFormatDateInput = (raw) => {
@@ -150,6 +157,7 @@ const RegisterInventoryInputPage = () => {
     { id: 'row_1', fromDate: '', toDate: '', totalPages: '200', bookSize: 'A4 Size Book' }
   ]);
   const [centerSuccessModal, setCenterSuccessModal] = useState(null);
+  const [viewingRecordDetail, setViewingRecordDetail] = useState(null);
 
   const rowFromRefs = useRef({});
   const rowToRefs = useRef({});
@@ -251,6 +259,24 @@ const RegisterInventoryInputPage = () => {
     setComputerRows((prev) =>
       prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
     );
+  };
+
+  const handleAddComputerRow = () => {
+    const lastRow = computerRows[computerRows.length - 1];
+    const nextFrom = lastRow ? addOneDayDMY(lastRow.toDate) : '';
+    const newId = `row_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newRow = {
+      id: newId,
+      fromDate: nextFrom || '',
+      toDate: '',
+      totalPages: lastRow?.totalPages || '200',
+      bookSize: lastRow?.bookSize || 'A4 Size Book'
+    };
+    setComputerRows((prev) => [...prev, newRow]);
+    setTimeout(() => {
+      if (nextFrom) rowToRefs.current[newId]?.focus();
+      else rowFromRefs.current[newId]?.focus();
+    }, 30);
   };
 
   // Enter on Field 7 (To Date) of a row -> auto-adds next row with From Date = To Date + 1 Day, copies Total Pages & Size from above row, and focuses next To Date!
@@ -367,6 +393,7 @@ const RegisterInventoryInputPage = () => {
         const customRef = referenceNo.trim()
           ? (entriesToSave.length > 1 ? `${referenceNo.trim()}-${i + 1}` : referenceNo.trim())
           : '';
+        const autoSeqNo = `REG-${String(records.length + i + 1).padStart(6, '0')}`;
         const payload = {
           refNo: customRef,
           recordType,
@@ -377,11 +404,14 @@ const RegisterInventoryInputPage = () => {
           department: departmentOrWard.trim(),
           registerName: registerName.trim(),
           totalPages: pair.totalPages,
+          bookSize: pair.bookSize || 'A4 Size Book',
+          autoNo: autoSeqNo,
+          lockStatus: 'Unlocked',
           periodFrom: pair.fromDate || '',
           periodTo: pair.toDate || '',
           receivedDate: new Date().toISOString().slice(0, 10),
           retentionPeriod: '5 Years',
-          source: entryDeviceMode === 'COMPUTER' ? `REGISTER_INPUT_COMPUTER_${pair.bookSize}` : 'REGISTER_INPUT'
+          source: entryDeviceMode === 'COMPUTER' ? 'REGISTER_INPUT_COMPUTER' : 'REGISTER_INPUT'
         };
 
         const res = await fetch('/api/record-room-inventory', {
@@ -471,24 +501,32 @@ const RegisterInventoryInputPage = () => {
     return Array.from(new Set(records.map((r) => r.departmentOrWard || r.department).filter(Boolean))).sort();
   }, [records]);
 
-  // Exports
+  // Exports — Exact 14-Column Order (Sl. No. through Lock Status)
+  const buildFull14ExportRows = (list) =>
+    list.map((r, i) => ({
+      'Sl. No.': i + 1,
+      'Ref. No.': r.refNo || '',
+      'Type': r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
+      'Department / Ward': r.departmentOrWard || r.department || '',
+      'Register Name': r.registerName || '',
+      'From Date': formatDateDMY(r.periodFrom),
+      'To Date': formatDateDMY(r.periodTo),
+      'Total Pages': Number(r.totalPages) || 0,
+      'Size': r.bookSize || 'A4 Size Book',
+      'Auto No.': r.autoNo || `REG-${String(i + 1).padStart(6, '0')}`,
+      'Employee Name': r.employeeName || r.submittedBy || '',
+      'Designation': r.designation || '',
+      'Date': formatDateDMY(r.receivedDate || r.createdAt),
+      'Lock Status': r.lockStatus || 'Unlocked'
+    }));
+
   const handleDownloadExcel = (sourceList = null) => {
     const list = Array.isArray(sourceList) ? sourceList : filteredReports;
     if (list.length === 0) {
       showToast('error', 'பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
       return;
     }
-    const rows = list.map((r, i) => ({
-      'S.No': i + 1,
-      'Employee Name': r.employeeName || r.submittedBy || '',
-      'Designation': r.designation || '',
-      'Department / Ward': r.departmentOrWard || r.department || '',
-      'Register Name': r.registerName || '',
-      'Total Pages': Number(r.totalPages) || 0,
-      'Ref. No.': r.refNo || '',
-      'Record Type': r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise',
-      'Date': formatDateDMY(r.receivedDate || r.createdAt)
-    }));
+    const rows = buildFull14ExportRows(list);
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Register_Inventory');
@@ -504,28 +542,28 @@ const RegisterInventoryInputPage = () => {
     const doc = new jsPDF('l', 'mm', 'a4');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 13, { align: 'center' });
+    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 12, { align: 'center' });
     doc.setFontSize(11);
-    doc.text('Register Inventory - Master Database Report', 148.5, 19, { align: 'center' });
+    doc.text('Register Inventory - Master Database Report', 148.5, 18, { align: 'center' });
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.text(`Generated Date: ${formatDateDMY(new Date().toISOString().slice(0, 10))} | Total Entries: ${list.length}`, 148.5, 24.5, { align: 'center' });
+    doc.setFontSize(8.5);
+    doc.text(`Generated Date: ${formatDateDMY(new Date().toISOString().slice(0, 10))} | Total Entries: ${list.length}`, 148.5, 23, { align: 'center' });
 
+    const rows = buildFull14ExportRows(list);
     autoTable(doc, {
-      startY: 28,
-      head: [['S.No', 'Employee Name', 'Designation', 'Department / Ward', 'Register Name', 'Total Pages', 'Ref. No.', 'Date']],
-      body: list.map((r, i) => [
-        i + 1,
-        r.employeeName || r.submittedBy || '',
-        r.designation || '',
-        r.departmentOrWard || r.department || '',
-        r.registerName || '',
-        Number(r.totalPages) || 0,
-        r.refNo || '',
-        formatDateDMY(r.receivedDate || r.createdAt)
+      startY: 26,
+      head: [[
+        'Sl. No.', 'Ref. No.', 'Type', 'Department / Ward', 'Register Name',
+        'From Date', 'To Date', 'Total Pages', 'Size', 'Auto No.',
+        'Employee Name', 'Designation', 'Date', 'Lock Status'
+      ]],
+      body: rows.map((r) => [
+        r['Sl. No.'], r['Ref. No.'], r['Type'], r['Department / Ward'], r['Register Name'],
+        r['From Date'], r['To Date'], r['Total Pages'], r['Size'], r['Auto No.'],
+        r['Employee Name'], r['Designation'], r['Date'], r['Lock Status']
       ]),
-      styles: { fontSize: 8.5, cellPadding: 2, textColor: [0, 0, 0] },
-      headStyles: { fillColor: [11, 28, 54], textColor: [255, 255, 255], fontStyle: 'bold' }
+      styles: { fontSize: 6.8, cellPadding: 1.4, textColor: [0, 0, 0] },
+      headStyles: { fillColor: [11, 28, 54], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 6.8 }
     });
     doc.save(`GHVDM_Register_Inventory_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
@@ -841,78 +879,41 @@ const RegisterInventoryInputPage = () => {
 
                 {entryDeviceMode === 'COMPUTER' ? (
                   <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    {/* Row 1: One Time Fill-up (Mouse Click Only) */}
+                    {/* Row 1: Record Type (List Box) | Department / Ward | Employee Name | Designation */}
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'auto minmax(210px, 1.15fr) minmax(160px, 1fr) minmax(160px, 1fr) minmax(165px, 1fr) auto',
-                        gap: '0.6rem',
-                        alignItems: 'center',
+                        gridTemplateColumns: 'repeat(4, minmax(160px, 1fr))',
+                        gap: '0.7rem',
+                        alignItems: 'end',
                         backgroundColor: '#f8fafc',
                         border: '1.5px solid #cbd5e1',
                         borderRadius: '0.7rem',
-                        padding: '0.6rem 0.75rem'
+                        padding: '0.65rem 0.8rem'
                       }}
                     >
-                      <div style={{ backgroundColor: '#dc2626', color: '#ffffff', padding: '0.45rem 0.65rem', borderRadius: '0.5rem', fontWeight: 900, fontSize: '0.74rem', lineHeight: 1.3, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        One Time Fill-up<br />(ஒருமுறை மட்டும்)
-                      </div>
-
                       <div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#071b44', marginBottom: '0.25rem' }}>
                           Record Type / பதிவு வகை <span style={{ color: '#dc2626' }}>*</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '0.3rem' }}>
-                          <button
-                            type="button"
-                            disabled={oneTimeLocked}
-                            onClick={() => { setRecordType('DEPARTMENT'); setDepartmentOrWard(''); }}
-                            style={{
-                              flex: 1,
-                              padding: '0.36rem 0.45rem',
-                              borderRadius: '0.4rem',
-                              border: recordType === 'DEPARTMENT' ? '2px solid #7c3aed' : '1px solid #cbd5e1',
-                              backgroundColor: recordType === 'DEPARTMENT' ? '#ede9fe' : '#ffffff',
-                              color: '#0f172a',
-                              fontWeight: 800,
-                              fontSize: '0.74rem',
-                              cursor: oneTimeLocked ? 'not-allowed' : 'pointer',
-                              opacity: oneTimeLocked ? 0.75 : 1
-                            }}
-                          >
-                            Dept-wise
-                          </button>
-                          <button
-                            type="button"
-                            disabled={oneTimeLocked}
-                            onClick={() => { setRecordType('WARD'); setDepartmentOrWard(''); }}
-                            style={{
-                              flex: 1,
-                              padding: '0.36rem 0.45rem',
-                              borderRadius: '0.4rem',
-                              border: recordType === 'WARD' ? '2px solid #16a34a' : '1px solid #cbd5e1',
-                              backgroundColor: recordType === 'WARD' ? '#dcfce7' : '#ffffff',
-                              color: '#0f172a',
-                              fontWeight: 800,
-                              fontSize: '0.74rem',
-                              cursor: oneTimeLocked ? 'not-allowed' : 'pointer',
-                              opacity: oneTimeLocked ? 0.75 : 1
-                            }}
-                          >
-                            Ward-wise
-                          </button>
-                        </div>
+                        </label>
+                        <select
+                          value={recordType}
+                          onChange={(e) => { setRecordType(e.target.value); setDepartmentOrWard(''); }}
+                          style={{ ...inputStyle, padding: '0.44rem 0.6rem', fontSize: '0.84rem' }}
+                        >
+                          <option value="DEPARTMENT">Department-wise (பிரிவு வாரியாக)</option>
+                          <option value="WARD">Ward-wise (வார்டு வாரியாக)</option>
+                        </select>
                       </div>
 
                       <div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#071b44', marginBottom: '0.25rem' }}>
                           Department / Ward <span style={{ color: '#dc2626' }}>*</span>
-                        </div>
+                        </label>
                         <select
-                          disabled={oneTimeLocked}
                           value={departmentOrWard}
                           onChange={(e) => setDepartmentOrWard(e.target.value)}
-                          style={{ ...inputStyle, padding: '0.42rem 0.55rem', fontSize: '0.82rem', backgroundColor: oneTimeLocked ? '#f1f5f9' : '#ffffff' }}
+                          style={{ ...inputStyle, padding: '0.44rem 0.6rem', fontSize: '0.84rem' }}
                         >
                           <option value="">Select {recordType === 'WARD' ? 'Ward' : 'Department'}...</option>
                           {currentDropdownOptions.map((opt) => (
@@ -925,28 +926,26 @@ const RegisterInventoryInputPage = () => {
                       </div>
 
                       <div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#071b44', marginBottom: '0.25rem' }}>
                           Employee Name <span style={{ color: '#dc2626' }}>*</span>
-                        </div>
+                        </label>
                         <input
                           type="text"
-                          disabled={oneTimeLocked}
                           value={employeeName}
                           onChange={(e) => setEmployeeName(e.target.value)}
                           placeholder="Employee Name"
-                          style={{ ...inputStyle, padding: '0.42rem 0.6rem', fontSize: '0.82rem', backgroundColor: oneTimeLocked ? '#f1f5f9' : '#ffffff' }}
+                          style={{ ...inputStyle, padding: '0.44rem 0.65rem', fontSize: '0.84rem' }}
                         />
                       </div>
 
                       <div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#071b44', marginBottom: '0.2rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#071b44', marginBottom: '0.25rem' }}>
                           Designation <span style={{ color: '#dc2626' }}>*</span>
-                        </div>
+                        </label>
                         <select
-                          disabled={oneTimeLocked}
                           value={designation}
                           onChange={(e) => setDesignation(e.target.value)}
-                          style={{ ...inputStyle, padding: '0.42rem 0.55rem', fontSize: '0.82rem', backgroundColor: oneTimeLocked ? '#f1f5f9' : '#ffffff' }}
+                          style={{ ...inputStyle, padding: '0.44rem 0.6rem', fontSize: '0.84rem' }}
                         >
                           <option value="">Select Designation...</option>
                           {DESIGNATIONS_LIST.map((d) => (
@@ -954,36 +953,9 @@ const RegisterInventoryInputPage = () => {
                           ))}
                         </select>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setOneTimeLocked((prev) => !prev)}
-                        style={{
-                          padding: '0.45rem 0.65rem',
-                          borderRadius: '0.5rem',
-                          border: oneTimeLocked ? '1.5px solid #16a34a' : '1.5px solid #94a3b8',
-                          backgroundColor: oneTimeLocked ? '#dcfce7' : '#ffffff',
-                          color: oneTimeLocked ? '#14532d' : '#334155',
-                          fontWeight: 900,
-                          fontSize: '0.74rem',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: '0.1rem',
-                          whiteSpace: 'nowrap'
-                        }}
-                        title="Lock / Unlock One-Time Fill-up fields"
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                          {oneTimeLocked ? <Lock size={13} /> : <Unlock size={13} />}
-                          {oneTimeLocked ? 'Locked' : 'Lock'}
-                        </span>
-                        <span style={{ fontSize: '0.66rem', fontWeight: 700 }}>(One Time Only)</span>
-                      </button>
                     </div>
 
-                    {/* Row 2: Register Name | Reference Number */}
+                    {/* Row 2: Register Name | Reference Number (Disabled — Display Only) */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1.5fr) minmax(200px, 1fr)', gap: '0.75rem', alignItems: 'end' }}>
                       <div>
                         <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#071b44', marginBottom: '0.25rem' }}>
@@ -1000,14 +972,14 @@ const RegisterInventoryInputPage = () => {
 
                       <div>
                         <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#071b44', marginBottom: '0.25rem' }}>
-                          Reference Number / குறிப்பு எண்
+                          Reference Number / குறிப்பு எண் (Auto — Display Only)
                         </label>
                         <input
                           type="text"
-                          value={referenceNo}
-                          onChange={(e) => setReferenceNo(e.target.value)}
-                          placeholder={`Auto (e.g. RR/${new Date().getFullYear()}/${String(records.length + 1).padStart(4, '0')})`}
-                          style={{ ...inputStyle, padding: '0.48rem 0.7rem', fontSize: '0.88rem' }}
+                          disabled
+                          readOnly
+                          value={`RR/${new Date().getFullYear()}/${String(records.length + 1).padStart(4, '0')}`}
+                          style={{ ...inputStyle, padding: '0.48rem 0.7rem', fontSize: '0.88rem', backgroundColor: '#f1f5f9', color: '#475569', cursor: 'not-allowed', fontWeight: 800 }}
                         />
                       </div>
                     </div>
@@ -1179,8 +1151,28 @@ const RegisterInventoryInputPage = () => {
                       </table>
                     </div>
 
-                    {/* Single Final Save Button (Mouse Click Only) */}
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingTop: '0.25rem' }}>
+                    {/* Add Row Button + Single Final Save Button (Mouse Click Only) */}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
+                      <button
+                        type="button"
+                        onClick={handleAddComputerRow}
+                        style={{
+                          padding: '0.68rem 1.45rem',
+                          borderRadius: '0.6rem',
+                          border: '2px solid #2563eb',
+                          backgroundColor: '#eff6ff',
+                          color: '#1d4ed8',
+                          fontWeight: 900,
+                          fontSize: '0.96rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.45rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <Plus size={19} /> Add Row
+                      </button>
                       <button
                         type="button"
                         disabled={saving}
@@ -1624,41 +1616,55 @@ const RegisterInventoryInputPage = () => {
               </div>
 
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', tableLayout: 'fixed' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#071b44', color: '#ffffff' }}>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Sl. No.</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Ref. No.</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Type</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Department / Ward</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Register Name</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Total Pages</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Employee Name</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Designation</th>
-                      <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1' }}>Date</th>
+                      <th style={{ padding: '0.55rem 0.4rem', border: '1px solid #cbd5e1', width: '58px', textAlign: 'center' }}>Sl. No.</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Department / Ward</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Employee Name</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Designation</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Register Name</th>
+                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center' }}>From Date</th>
+                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center' }}>To Date</th>
+                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '84px', textAlign: 'center' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {loading ? (
-                      <tr><td colSpan={9} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
+                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
                     ) : filteredReports.length === 0 ? (
-                      <tr><td colSpan={9} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
                     ) : (
                       filteredReports.map((r, i) => (
                         <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{i + 1}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{r.refNo}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>
-                            <span style={{ padding: '0.18rem 0.5rem', borderRadius: '999px', fontSize: '0.76rem', backgroundColor: r.recordType === 'WARD' ? '#dcfce7' : '#ede9fe', color: r.recordType === 'WARD' ? '#14532d' : '#5b21b6' }}>
-                              {r.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'}
-                            </span>
+                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{i + 1}</td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.departmentOrWard || r.department}>
+                            {trunc10(r.departmentOrWard || r.department)}
                           </td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{r.departmentOrWard || r.department}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{r.registerName}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#0f172a' }}>{Number(r.totalPages) || 0}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 600 }}>{r.employeeName || r.submittedBy}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0' }}>{r.designation}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>{formatDateDMY(r.receivedDate || r.createdAt)}</td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.employeeName || r.submittedBy}>
+                            {trunc10(r.employeeName || r.submittedBy)}
+                          </td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.designation}>
+                            {trunc10(r.designation)}
+                          </td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.registerName}>
+                            {trunc10(r.registerName)}
+                          </td>
+                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>
+                            {formatDateDMY(r.periodFrom)}
+                          </td>
+                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>
+                            {formatDateDMY(r.periodTo)}
+                          </td>
+                          <td style={{ padding: '0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => setViewingRecordDetail({ ...r, displaySlNo: i + 1, displayAutoNo: r.autoNo || `REG-${String(i + 1).padStart(6, '0')}` })}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.3rem 0.6rem', borderRadius: '0.38rem', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
+                            >
+                              <Eye size={13} /> View
+                            </button>
+                          </td>
                         </tr>
                       ))
                     )}
@@ -1670,40 +1676,188 @@ const RegisterInventoryInputPage = () => {
 
           {/* TAB 3: DB FILE (BACKUP / DOWNLOAD) */}
           {activeTab === 'DB_FILE' && (
-            <section style={{ backgroundColor: '#ffffff', borderRadius: '0.95rem', border: '2px solid #93c5fd', padding: '1.5rem', maxWidth: '680px' }}>
-              <h2 style={{ margin: '0 0 0.4rem', fontSize: '1.25rem', fontWeight: 900, color: '#071b44' }}>
-                DB File (Database Backup / Download)
-              </h2>
-              <p style={{ margin: '0 0 1.25rem', fontSize: '0.9rem', color: '#475569', fontWeight: 600 }}>
-                Record Room Master Database-ல் உள்ள அனைத்து <strong>{records.length}</strong> பதிவேட்டு விவரங்களையும் SQL, JSON அல்லது Excel வடிவில் Backup பதிவிறக்கம் செய்யவும்.
-              </p>
-              <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={handleDownloadSqlBackup}
-                  style={{ padding: '0.7rem 1.35rem', borderRadius: '0.55rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-                >
-                  <Database size={17} /> Download SQL DB File (.sql)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadJsonBackup}
-                  style={{ padding: '0.7rem 1.35rem', borderRadius: '0.55rem', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-                >
-                  <FileDown size={17} /> Download JSON Backup (.json)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadExcel}
-                  style={{ padding: '0.7rem 1.35rem', borderRadius: '0.55rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-                >
-                  <FileSpreadsheet size={17} /> Download Excel (.xlsx)
-                </button>
+            <section style={{ backgroundColor: '#ffffff', borderRadius: '0.95rem', border: '2px solid #93c5fd', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <h2 style={{ margin: '0 0 0.25rem', fontSize: '1.2rem', fontWeight: 900, color: '#071b44' }}>
+                    DB File (Database Backup / Download) — {records.length} Records
+                  </h2>
+                  <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569', fontWeight: 600 }}>
+                    Record Room Master Database-ல் உள்ள அனைத்து <strong>{records.length}</strong> பதிவேட்டு விவரங்களையும் 14-Column வரிசையில் SQL, JSON, Excel, PDF வடிவில் பதிவிறக்கம் செய்யவும்.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSqlBackup}
+                    style={{ padding: '0.52rem 1rem', borderRadius: '0.48rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.38rem' }}
+                  >
+                    <Database size={15} /> SQL (.sql)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadJsonBackup}
+                    style={{ padding: '0.52rem 1rem', borderRadius: '0.48rem', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.38rem' }}
+                  >
+                    <FileDown size={15} /> JSON (.json)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadExcel(records)}
+                    style={{ padding: '0.52rem 1rem', borderRadius: '0.48rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.38rem' }}
+                  >
+                    <FileSpreadsheet size={15} /> Excel (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadPDF(records)}
+                    style={{ padding: '0.52rem 1rem', borderRadius: '0.48rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.38rem' }}
+                  >
+                    <FileDown size={15} /> PDF (.pdf)
+                  </button>
+                </div>
+              </div>
+
+              {/* 7-Column + View Action Table (Same Final Table Design as Reports) */}
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', tableLayout: 'fixed' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#071b44', color: '#ffffff' }}>
+                      <th style={{ padding: '0.55rem 0.4rem', border: '1px solid #cbd5e1', width: '58px', textAlign: 'center' }}>Sl. No.</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Department / Ward</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Employee Name</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Designation</th>
+                      <th style={{ padding: '0.55rem 0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Register Name</th>
+                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center' }}>From Date</th>
+                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center' }}>To Date</th>
+                      <th style={{ padding: '0.55rem 0.45rem', border: '1px solid #cbd5e1', width: '84px', textAlign: 'center' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>Loading Master Database...</td></tr>
+                    ) : records.length === 0 ? (
+                      <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>பதிவுகள் எதுவும் இல்லை.</td></tr>
+                    ) : (
+                      records.map((r, i) => (
+                        <tr key={r.id || i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{i + 1}</td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.departmentOrWard || r.department}>
+                            {trunc10(r.departmentOrWard || r.department)}
+                          </td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.employeeName || r.submittedBy}>
+                            {trunc10(r.employeeName || r.submittedBy)}
+                          </td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.designation}>
+                            {trunc10(r.designation)}
+                          </td>
+                          <td style={{ padding: '0.5rem', border: '1px solid #e2e8f0', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.registerName}>
+                            {trunc10(r.registerName)}
+                          </td>
+                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>
+                            {formatDateDMY(r.periodFrom)}
+                          </td>
+                          <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 700, color: '#1e3a8a' }}>
+                            {formatDateDMY(r.periodTo)}
+                          </td>
+                          <td style={{ padding: '0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => setViewingRecordDetail({ ...r, displaySlNo: i + 1, displayAutoNo: r.autoNo || `REG-${String(i + 1).padStart(6, '0')}` })}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.3rem 0.6rem', borderRadius: '0.38rem', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
+                            >
+                              <Eye size={13} /> View
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </section>
           )}
         </main>
       </div>
+
+      {/* Full Record Details Popup Modal (Triggered by View Button in Reports & DB File) */}
+      {viewingRecordDetail && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setViewingRecordDetail(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100012,
+            backgroundColor: 'rgba(15, 23, 42, 0.58)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '580px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #1e3a8a', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)' }}
+          >
+            <div style={{ background: 'linear-gradient(135deg, #071b44 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.8rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 900, fontSize: '1.02rem' }}>
+                <Eye size={19} />
+                <span>Register Full Details — #{viewingRecordDetail.displaySlNo}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingRecordDetail(null)}
+                style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#ffffff', borderRadius: '0.35rem', padding: '0.25rem 0.45rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ padding: '1rem 1.2rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem', fontSize: '0.84rem' }}>
+              {[
+                ['Reference Number', viewingRecordDetail.refNo || '—'],
+                ['Record Type', viewingRecordDetail.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
+                ['Department / Ward', viewingRecordDetail.departmentOrWard || viewingRecordDetail.department || '—'],
+                ['Employee Name', viewingRecordDetail.employeeName || viewingRecordDetail.submittedBy || '—'],
+                ['Designation', viewingRecordDetail.designation || '—'],
+                ['Register Name', viewingRecordDetail.registerName || '—'],
+                ['From Date', formatDateDMY(viewingRecordDetail.periodFrom)],
+                ['To Date', formatDateDMY(viewingRecordDetail.periodTo)],
+                ['Total Pages', String(Number(viewingRecordDetail.totalPages) || 0)],
+                ['Size', viewingRecordDetail.bookSize || 'A4 Size Book'],
+                ['Auto Number', viewingRecordDetail.displayAutoNo || viewingRecordDetail.autoNo || '—'],
+                ['Entry Date', formatDateDMY(viewingRecordDetail.receivedDate || viewingRecordDetail.createdAt)],
+                ['Lock Status', viewingRecordDetail.lockStatus || 'Unlocked'],
+              ].map(([label, val]) => (
+                <div
+                  key={label}
+                  style={{
+                    gridColumn: label === 'Register Name' ? '1 / -1' : undefined,
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '0.45rem',
+                    padding: '0.5rem 0.72rem'
+                  }}
+                >
+                  <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>{label}</div>
+                  <div style={{ fontWeight: 800, color: '#0f172a', marginTop: '0.15rem', wordBreak: 'break-word' }}>{val}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ padding: '0.7rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setViewingRecordDetail(null)}
+                style={{ padding: '0.45rem 1.35rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Centered Final Save Success Message Modal */}
       {centerSuccessModal && (
