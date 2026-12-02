@@ -29,6 +29,7 @@ import {
   FileSpreadsheet,
   Maximize2,
   Minimize2,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   fetchMasterCompanies,
