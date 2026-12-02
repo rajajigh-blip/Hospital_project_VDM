@@ -5703,6 +5703,9 @@ export default async function handler(req, res) {
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS book_size VARCHAR(64) DEFAULT 'A4 Size Book';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS auto_no VARCHAR(64) DEFAULT '';`);
       await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS lock_status VARCHAR(32) DEFAULT 'Unlocked';`);
+      for (let nf = 1; nf <= 8; nf++) {
+        await safeExec(db, `ALTER TABLE record_room_register_inventory ADD COLUMN IF NOT EXISTS next_field_${nf} TEXT DEFAULT '';`);
+      }
 
       if (req.method === 'GET') {
         const format = String(req.query.format || '').toLowerCase();
@@ -5729,6 +5732,14 @@ export default async function handler(req, res) {
           rackNo: r.rack_no || '',
           shelfNo: r.shelf_no || '',
           retentionPeriod: r.retention_period || '5 Years',
+          nextField1: r.next_field_1 || '',
+          nextField2: r.next_field_2 || '',
+          nextField3: r.next_field_3 || '',
+          nextField4: r.next_field_4 || '',
+          nextField5: r.next_field_5 || '',
+          nextField6: r.next_field_6 || '',
+          nextField7: r.next_field_7 || '',
+          nextField8: r.next_field_8 || '',
           source: r.source || 'REGISTER_INPUT',
           createdAt: r.created_at,
           updatedAt: r.updated_at

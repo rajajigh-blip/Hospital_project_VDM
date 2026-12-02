@@ -4,7 +4,7 @@ import {
   LayoutDashboard, FileText, Archive, ClipboardList, Database,
   LogOut, Search, Trash2, Edit3, CheckCircle, AlertTriangle,
   FileSpreadsheet, FileDown, Users, Settings, RefreshCw, BookOpen,
-  Calendar, Building2, Briefcase, Layers, Save, RotateCcw, Printer, List, Plus
+  Calendar, Building2, Briefcase, Layers, Save, RotateCcw, Printer, List, Plus, Eye, X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -248,6 +248,121 @@ const RecordRoomDashboard = () => {
   const persistEntries = (nextList) => {
     setEntries(nextList);
     localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(nextList));
+  };
+
+  // B – Record Room Receive & Rack Entry (Auto-Fetch from A + 3 Fields ONLY)
+  const [fetchAutoNoQuery, setFetchAutoNoQuery] = useState('');
+  const [fetchedRecord, setFetchedRecord] = useState(null);
+  const [rackEntry, setRackEntry] = useState({ rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+  const [savingRack, setSavingRack] = useState(false);
+  const [viewingRecord, setViewingRecord] = useState(null);
+
+  const handleFetchByAutoNo = async () => {
+    const q = String(fetchAutoNoQuery || '').trim().toUpperCase();
+    if (!q) {
+      showToast('error', 'Auto Number (அல்லது Ref. No.) உள்ளிட்டு "பெறு / Fetch" அழுத்தவும்.');
+      return;
+    }
+    const findInList = (list) => {
+      const qDigits = q.replace(/[^0-9]/g, '');
+      return (list || []).find((r, idx) => {
+        const autoU = String(r.autoNo || `REG-${String(idx + 1).padStart(6, '0')}`).trim().toUpperCase();
+        const refU = String(r.refNo || '').trim().toUpperCase();
+        if (autoU === q || refU === q) return true;
+        if (qDigits && qDigits.length >= 1) {
+          const autoNum = parseInt(autoU.replace(/[^0-9]/g, ''), 10);
+          const refParts = refU.split('/');
+          const refSeq = parseInt(refParts[refParts.length - 1] || '', 10);
+          const qNum = parseInt(qDigits, 10);
+          if (!isNaN(qNum) && (autoNum === qNum || refSeq === qNum)) return true;
+        }
+        return false;
+      });
+    };
+
+    let matched = findInList(entries);
+    if (!matched) {
+      try {
+        const res = await fetch('/api/record-room-inventory');
+        if (res.ok) {
+          const data = await res.json();
+          if (data && Array.isArray(data.records)) {
+            persistEntries(data.records);
+            matched = findInList(data.records);
+          }
+        }
+      } catch {}
+    }
+
+    if (!matched) {
+      setFetchedRecord(null);
+      showToast('error', `Auto Number "${fetchAutoNoQuery.trim()}" A-பதிவேட்டில் கண்டறியப்படவில்லை.`);
+      return;
+    }
+
+    setFetchedRecord(matched);
+    setRackEntry({
+      rackNo: matched.rackNo || '',
+      shelfNo: matched.shelfNo || '',
+      retentionPeriod: matched.retentionPeriod || '5 Years'
+    });
+    showToast('success', `✓ விவரங்கள் பெறப்பட்டன: ${matched.autoNo || matched.refNo} (${matched.registerName})`);
+  };
+
+  const handleClearRackEntry = () => {
+    setFetchAutoNoQuery('');
+    setFetchedRecord(null);
+    setRackEntry({ rackNo: '', shelfNo: '', retentionPeriod: '5 Years' });
+  };
+
+  const handleSaveRackEntry = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!fetchedRecord) {
+      showToast('error', 'முதலில் Auto Number உள்ளிட்டு "பெறு / Fetch" மூலம் பதிவேட்டு விவரத்தைப் பெறவும்.');
+      return;
+    }
+    if (!String(rackEntry.rackNo || '').trim()) {
+      showToast('error', 'Rack No. (ரேக் நம்பர்) உள்ளிடவும்.');
+      return;
+    }
+    if (!String(rackEntry.shelfNo || '').trim()) {
+      showToast('error', 'Shelf No. (அடுக்கு நம்பர்) உள்ளிடவும்.');
+      return;
+    }
+    if (!String(rackEntry.retentionPeriod || '').trim()) {
+      showToast('error', 'Retention Period (பாதுகாப்பு காலம்) தேர்ந்தெடுக்கவும்.');
+      return;
+    }
+
+    setSavingRack(true);
+    try {
+      const updatedFields = {
+        ...fetchedRecord,
+        rackNo: String(rackEntry.rackNo).trim(),
+        shelfNo: String(rackEntry.shelfNo).trim(),
+        retentionPeriod: String(rackEntry.retentionPeriod).trim()
+      };
+      const res = await fetch('/api/record-room-inventory', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedFields)
+      });
+      if (!res.ok) {
+        showToast('error', 'Database-ல் சேமிப்பதில் பிழை ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
+        return;
+      }
+      const nextList = entries.map((item) =>
+        item.id === fetchedRecord.id ? updatedFields : item
+      );
+      persistEntries(nextList);
+      appendAudit('RECEIVE_RACK', updatedFields.autoNo || updatedFields.refNo, `Rack: ${updatedFields.rackNo}, Shelf: ${updatedFields.shelfNo}, Retention: ${updatedFields.retentionPeriod}`);
+      showToast('success', `✅ ${updatedFields.autoNo || updatedFields.refNo} — Rack (${updatedFields.rackNo}), Shelf (${updatedFields.shelfNo}) வெற்றிகரமாக சேமிக்கப்பட்டது!`);
+      handleClearRackEntry();
+    } catch {
+      showToast('error', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
+    } finally {
+      setSavingRack(false);
+    }
   };
 
   const handleClearForm = () => {
@@ -823,10 +938,10 @@ const RecordRoomDashboard = () => {
             </div>
           )}
 
-          {/* IMAGE 2 MAIN VIEW: REGISTER RECEIVING ENTRY + REGISTER RECEIVING LIST */}
+          {/* B – RECORD ROOM DASHBOARD: RECEIVE & RACK ENTRY + REGISTERED RECORDS LIST */}
           {(activeTab === 'REGISTER_RECEIVING' || activeTab === 'SEARCH') && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
-              {/* CARD 1: Register Receiving Entry – Record Room */}
+              {/* CARD 1: Record Room – Receive & Rack Entry (Auto-Fetch from A + ONLY 3 Fields) */}
               {activeTab === 'REGISTER_RECEIVING' && (
                 <section
                   style={{
@@ -856,260 +971,206 @@ const RecordRoomDashboard = () => {
                       </div>
                       <div>
                         <h2 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: '#0f294a' }}>
-                          Register Receiving Entry – Record Room
+                          Record Room – Receive &amp; Rack Entry
                         </h2>
                         <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e3a8a' }}>
-                          பதிவேடு பெறுதல் பதிவு (பதிவறை)
+                          பதிவேடு பெறுதல் – ரேக் / ஷெல்ப் டேஷ்போர்ட்
                         </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#0f294a' }}>Ref. No. (Auto) / குறிப்பு எண்</span>
-                        <input
-                          type="text"
-                          value={form.refNo}
-                          readOnly
-                          style={{
-                            padding: '0.35rem 0.75rem',
-                            borderRadius: '0.4rem',
-                            border: '1.5px solid #f9a8d4',
-                            backgroundColor: '#fdf2f8',
-                            color: '#1e293b',
-                            fontWeight: 800,
-                            fontSize: '0.9rem',
-                            textAlign: 'center',
-                            width: '150px'
-                          }}
-                        />
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#0f294a', textAlign: 'right', lineHeight: 1.2 }}>
-                          Received Date /<br />பெற்ற தேதி <span style={{ color: '#dc2626' }}>*</span>
-                        </span>
-                        <input
-                          type="date"
-                          value={form.receivedDate}
-                          onChange={(e) => setForm((p) => ({ ...p, receivedDate: e.target.value }))}
-                          style={{ ...inputStyle, width: '155px', border: '1.5px solid #93c5fd' }}
-                        />
                       </div>
                     </div>
                   </div>
 
                   {/* Form Body */}
-                  <form onSubmit={handleSaveNew} style={{ padding: '0.9rem 1.1rem 1rem' }}>
-                    {/* Row 1: Department, Register Name, Period From, Period To */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr 0.85fr 0.85fr', gap: '0.8rem', marginBottom: '0.8rem' }}>
+                  <form onSubmit={handleSaveRackEntry} style={{ padding: '0.95rem 1.15rem 1.1rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                    {/* Step 1: Auto Number Fetch Row */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1.1fr) auto minmax(260px, 1.3fr)', gap: '0.75rem', alignItems: 'center' }}>
                       <div>
-                        <label style={labelStyle}>
-                          Department /<br />பிரிவு பெயர் <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <select
-                          value={form.department}
-                          onChange={(e) => setForm((p) => ({ ...p, department: e.target.value }))}
-                          style={inputStyle}
-                        >
-                          {departments.map((d) => (
-                            <option key={d} value={d}>{d}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label style={labelStyle}>
-                          Register Name /<br />பதிவேடு பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 800, fontSize: '0.84rem', color: '#0f294a', marginBottom: '0.3rem' }}>
+                          <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.76rem', fontWeight: 900 }}>1</span>
+                          Auto Number (A-ல் உருவான எண்) <span style={{ color: '#dc2626' }}>*</span>
                         </label>
                         <input
-                          list="rr-register-options"
-                          value={form.registerName}
-                          onChange={(e) => setForm((p) => ({ ...p, registerName: e.target.value }))}
-                          placeholder="Select or type Register Name..."
-                          style={inputStyle}
+                          type="text"
+                          list="rr-auto-no-list"
+                          value={fetchAutoNoQuery}
+                          onChange={(e) => setFetchAutoNoQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleFetchByAutoNo();
+                            }
+                          }}
+                          placeholder="Enter Auto No. / Ref No. (e.g. RR/2026/0007 or REG-000007)"
+                          style={{ ...inputStyle, fontWeight: 800, fontSize: '0.92rem', border: '1.5px solid #2563eb' }}
                         />
-                        <datalist id="rr-register-options">
-                          {registers.map((r) => (
-                            <option key={r} value={r} />
+                        <datalist id="rr-auto-no-list">
+                          {entries.map((item, idx) => (
+                            <option key={item.id || idx} value={item.refNo || item.autoNo}>
+                              {(item.autoNo || `REG-${String(idx + 1).padStart(6, '0')}`)} — {item.department} — {item.registerName}
+                            </option>
                           ))}
                         </datalist>
                       </div>
 
-                      <div>
-                        <label style={labelStyle}>
-                          Period From /<br />தொடக்க தேதி <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          type="date"
-                          value={form.periodFrom}
-                          onChange={(e) => setForm((p) => ({ ...p, periodFrom: e.target.value }))}
-                          style={inputStyle}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={labelStyle}>
-                          Period To /<br />முடிவு தேதி <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          type="date"
-                          value={form.periodTo}
-                          onChange={(e) => setForm((p) => ({ ...p, periodTo: e.target.value }))}
-                          style={inputStyle}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Row 2: Submitted By, Designation, Rack No., Shelf No., Retention Period */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1.1fr 0.7fr 0.7fr 1.05fr', gap: '0.8rem', marginBottom: '0.95rem' }}>
-                      <div>
-                        <label style={labelStyle}>
-                          Submitted By (Name) /<br />வழங்கியவர் பெயர் <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={form.submittedBy}
-                          onChange={(e) => setForm((p) => ({ ...p, submittedBy: e.target.value }))}
-                          placeholder="e.g., S. Kanmani Vijaya"
-                          style={inputStyle}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={labelStyle}>
-                          Designation /<br />பதவி <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          list="rr-designation-options"
-                          value={form.designation}
-                          onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))}
-                          placeholder="Select or type Designation..."
-                          style={inputStyle}
-                        />
-                        <datalist id="rr-designation-options">
-                          {DEFAULT_DESIGNATIONS.map((d) => (
-                            <option key={d} value={d} />
-                          ))}
-                        </datalist>
-                      </div>
-
-                      <div>
-                        <label style={labelStyle}>
-                          Rack No. /<br />ரேக் நம்பர் <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={form.rackNo}
-                          onChange={(e) => setForm((p) => ({ ...p, rackNo: e.target.value }))}
-                          placeholder="e.g., 2"
-                          style={{ ...inputStyle, textAlign: 'center' }}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={labelStyle}>
-                          Shelf No. /<br />அடுக்கு நம்பர் <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={form.shelfNo}
-                          onChange={(e) => setForm((p) => ({ ...p, shelfNo: e.target.value }))}
-                          placeholder="e.g., 5"
-                          style={{ ...inputStyle, textAlign: 'center' }}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={labelStyle}>
-                          Retention Period /<br />பாதுகாப்பு காலம் (ஆண்டுகள்) <span style={{ color: '#dc2626' }}>*</span>
-                        </label>
-                        <select
-                          value={form.retentionPeriod}
-                          onChange={(e) => setForm((p) => ({ ...p, retentionPeriod: e.target.value }))}
-                          style={inputStyle}
+                      <div style={{ paddingTop: '1.35rem' }}>
+                        <button
+                          type="button"
+                          onClick={handleFetchByAutoNo}
+                          style={{
+                            padding: '0.52rem 1.2rem',
+                            borderRadius: '0.48rem',
+                            border: 'none',
+                            background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
+                            color: '#ffffff',
+                            fontWeight: 900,
+                            fontSize: '0.88rem',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            whiteSpace: 'nowrap',
+                            boxShadow: '0 3px 8px rgba(29, 78, 216, 0.3)'
+                          }}
                         >
-                          {RETENTION_OPTIONS.map((opt) => (
-                            <option key={opt} value={opt}>{opt}</option>
-                          ))}
-                        </select>
+                          <Search size={16} /> பெறு / Fetch
+                        </button>
+                      </div>
+
+                      <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '0.55rem', padding: '0.55rem 0.8rem', display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.8rem', fontWeight: 800, color: '#0f294a', lineHeight: 1.4 }}>
+                        <CheckCircle size={20} color="#16a34a" style={{ flexShrink: 0 }} />
+                        <span>Auto Number Enter செய்யும் போது, A-இல் பதிவான அனைத்து விவரங்களும் தானாகவே கீழே காண்பிக்கப்படும். (View Only – Edit இல்லை)</span>
                       </div>
                     </div>
 
-                    {/* Action Buttons: Save / சேமி | Update / புதுப்பி | Clear / நீக்க */}
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '0.9rem', flexWrap: 'wrap' }}>
-                      <button
-                        type="submit"
-                        disabled={Boolean(editingId)}
-                        style={{
-                          minWidth: '165px',
-                          padding: '0.55rem 1.4rem',
-                          borderRadius: '0.5rem',
-                          border: 'none',
-                          background: editingId ? '#9ca3af' : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
-                          color: '#ffffff',
-                          fontWeight: 800,
-                          fontSize: '0.92rem',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '0.45rem',
-                          cursor: editingId ? 'not-allowed' : 'pointer',
-                          boxShadow: editingId ? 'none' : '0 4px 10px rgba(21, 128, 61, 0.3)'
-                        }}
-                      >
-                        <Save size={16} /> Save / சேமி
-                      </button>
+                    {/* Auto-Fetched Read-Only Details Panel (View Only) */}
+                    <div
+                      style={{
+                        backgroundColor: fetchedRecord ? '#f8fafc' : '#f1f5f9',
+                        border: fetchedRecord ? '1.5px solid #93c5fd' : '1.5px dashed #cbd5e1',
+                        borderRadius: '0.6rem',
+                        padding: '0.7rem 0.9rem',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                        gap: '0.65rem'
+                      }}
+                    >
+                      {[
+                        ['Department', fetchedRecord?.department || fetchedRecord?.departmentOrWard || '—'],
+                        ['Register Name', fetchedRecord?.registerName || '—'],
+                        ['Submitted By', fetchedRecord?.submittedBy || fetchedRecord?.employeeName || '—'],
+                        ['Designation', fetchedRecord?.designation || '—'],
+                        ['From Date', formatDateDMY(fetchedRecord?.periodFrom)],
+                        ['To Date', formatDateDMY(fetchedRecord?.periodTo)],
+                        ['Total Pages', fetchedRecord ? String(Number(fetchedRecord.totalPages) || 0) : '—'],
+                        ['Size', fetchedRecord?.bookSize || '—']
+                      ].map(([lbl, val]) => (
+                        <div key={lbl}>
+                          <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b' }}>{lbl}</div>
+                          <div style={{ fontSize: '0.86rem', fontWeight: 800, color: fetchedRecord ? '#0f172a' : '#94a3b8', marginTop: '0.12rem' }}>{val}</div>
+                        </div>
+                      ))}
+                    </div>
 
-                      <button
-                        type="button"
-                        onClick={handleUpdateExisting}
-                        style={{
-                          minWidth: '165px',
-                          padding: '0.55rem 1.4rem',
-                          borderRadius: '0.5rem',
-                          border: '1.5px solid #2563eb',
-                          backgroundColor: editingId ? '#1d4ed8' : '#ffffff',
-                          color: editingId ? '#ffffff' : '#1d4ed8',
-                          fontWeight: 800,
-                          fontSize: '0.92rem',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '0.45rem',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        <Edit3 size={16} /> Update / புதுப்பி
-                      </button>
+                    {/* Step 2: ONLY 3 Editable Fields (Rack No., Shelf No., Retention Period) + Save / Clear */}
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 900, fontSize: '0.84rem', color: '#b91c1c', marginBottom: '0.45rem' }}>
+                        <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#dc2626', color: '#ffffff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.76rem', fontWeight: 900 }}>2</span>
+                        புதிய உள்ளீடு செய்ய வேண்டிய 3 புலங்கள் மட்டும் (Rack No., Shelf No., Retention Period)
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={handleClearForm}
-                        style={{
-                          minWidth: '165px',
-                          padding: '0.55rem 1.4rem',
-                          borderRadius: '0.5rem',
-                          border: '1.5px solid #ef4444',
-                          backgroundColor: '#ffffff',
-                          color: '#dc2626',
-                          fontWeight: 800,
-                          fontSize: '0.92rem',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '0.45rem',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        <RotateCcw size={16} /> Clear / நீக்க
-                      </button>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 0.9fr) minmax(140px, 0.9fr) minmax(175px, 1.1fr) auto auto', gap: '0.75rem', alignItems: 'end', backgroundColor: '#fff1f2', border: '1.5px solid #fda4af', borderRadius: '0.6rem', padding: '0.7rem 0.9rem' }}>
+                        <div>
+                          <label style={{ display: 'block', fontWeight: 800, fontSize: '0.8rem', color: '#881337', marginBottom: '0.25rem' }}>
+                            Rack No. <span style={{ color: '#dc2626' }}>*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={rackEntry.rackNo}
+                            onChange={(e) => setRackEntry((p) => ({ ...p, rackNo: e.target.value }))}
+                            placeholder="e.g. R-02"
+                            style={{ ...inputStyle, fontWeight: 800, textAlign: 'center', borderColor: '#f43f5e' }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontWeight: 800, fontSize: '0.8rem', color: '#881337', marginBottom: '0.25rem' }}>
+                            Shelf No. <span style={{ color: '#dc2626' }}>*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={rackEntry.shelfNo}
+                            onChange={(e) => setRackEntry((p) => ({ ...p, shelfNo: e.target.value }))}
+                            placeholder="e.g. S-05"
+                            style={{ ...inputStyle, fontWeight: 800, textAlign: 'center', borderColor: '#f43f5e' }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontWeight: 800, fontSize: '0.8rem', color: '#881337', marginBottom: '0.25rem' }}>
+                            Retention Period (Years) <span style={{ color: '#dc2626' }}>*</span>
+                          </label>
+                          <select
+                            value={rackEntry.retentionPeriod}
+                            onChange={(e) => setRackEntry((p) => ({ ...p, retentionPeriod: e.target.value }))}
+                            style={{ ...inputStyle, fontWeight: 800, borderColor: '#f43f5e' }}
+                          >
+                            {RETENTION_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={savingRack}
+                          style={{
+                            minWidth: '150px',
+                            padding: '0.56rem 1.35rem',
+                            borderRadius: '0.5rem',
+                            border: 'none',
+                            background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                            color: '#ffffff',
+                            fontWeight: 900,
+                            fontSize: '0.92rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.45rem',
+                            cursor: savingRack ? 'not-allowed' : 'pointer',
+                            boxShadow: '0 4px 10px rgba(21, 128, 61, 0.3)'
+                          }}
+                        >
+                          <Save size={16} /> {savingRack ? 'சேமிக்கிறது...' : 'Save / சேமி'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleClearRackEntry}
+                          style={{
+                            minWidth: '130px',
+                            padding: '0.56rem 1.1rem',
+                            borderRadius: '0.5rem',
+                            border: '1.5px solid #ef4444',
+                            backgroundColor: '#ffffff',
+                            color: '#dc2626',
+                            fontWeight: 800,
+                            fontSize: '0.9rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.4rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <RotateCcw size={15} /> Clear / நீக்க
+                        </button>
+                      </div>
                     </div>
                   </form>
                 </section>
               )}
 
-              {/* CARD 2: Register Receiving List – Record Room */}
+              {/* CARD 2: Registered Records – List (பதிவு செய்யப்பட்ட பட்டியல்) */}
               <section
                 style={{
                   backgroundColor: '#ffffff',
@@ -1137,10 +1198,10 @@ const RecordRoomDashboard = () => {
                     </div>
                     <div>
                       <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#0f294a' }}>
-                        Register Receiving List – Record Room
+                        Registered Records – List (பதிவு செய்யப்பட்ட பட்டியல்)
                       </h3>
                       <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#1e3a8a' }}>
-                        பெறப்பட்ட பதிவேடுகள் விவரம்
+                        Auto Number, Department, Register Name, Rack, Shelf, Retention &amp; View
                       </div>
                     </div>
                   </div>
@@ -1151,7 +1212,7 @@ const RecordRoomDashboard = () => {
                       type="text"
                       value={searchQuery}
                       onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-                      placeholder="Search by Department / Register / Name / Ref. No..."
+                      placeholder="Search by Auto No / Department / Register / Rack..."
                       style={{
                         width: '100%',
                         padding: '0.45rem 0.75rem 0.45rem 2.1rem',
@@ -1167,20 +1228,16 @@ const RecordRoomDashboard = () => {
                   </div>
                 </div>
 
-                {/* Data Table */}
+                {/* Data Table (Exact 8 Columns from Image 1) */}
                 <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                     <thead>
                       <tr style={{ backgroundColor: '#e0e7ff', color: '#0f294a' }}>
                         {[
-                          'Sl.\nNo.',
-                          'Ref. No.\n(குறிப்பு எண்)',
+                          'Sl.\nஎண்',
+                          'Auto No.\n(தானியங்கி எண்)',
                           'Department\n(பிரிவு)',
                           'Register Name\n(பதிவேடு பெயர்)',
-                          'Period From\n(தொடக்கதேதி)',
-                          'Period To\n(முடிவு தேதி)',
-                          'Submitted By\n(வழங்கியவர்)',
-                          'Designation\n(பதவி)',
                           'Rack\n(ரேக்)',
                           'Shelf\n(அடுக்கு)',
                           'Retention\n(ஆண்டுகள்)',
@@ -1189,7 +1246,7 @@ const RecordRoomDashboard = () => {
                           <th
                             key={h}
                             style={{
-                              padding: '0.55rem 0.45rem',
+                              padding: '0.55rem 0.5rem',
                               border: '1px solid #c7d2fe',
                               fontWeight: 800,
                               textAlign: 'center',
@@ -1205,41 +1262,55 @@ const RecordRoomDashboard = () => {
                     <tbody>
                       {paginatedEntries.length === 0 ? (
                         <tr>
-                          <td colSpan={12} style={{ padding: '1.8rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
-                            இதுவரை பதிவேடுகள் எதுவும் சேர்க்கப்படவில்லை. மேலே உள்ள படிவத்தில் விவரங்களை நிரப்பி "Save / சேமி" அழுத்தவும்.
+                          <td colSpan={8} style={{ padding: '1.8rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                            பதிவேடுகள் எதுவும் இல்லை. மேலே Auto Number உள்ளிட்டு "பெறு / Fetch" மூலம் சேர்க்கவும்.
                           </td>
                         </tr>
                       ) : (
                         paginatedEntries.map((row, idx) => {
                           const sl = (safePage - 1) * pageSize + idx + 1;
+                          const displayAuto = row.refNo || row.autoNo || `REG-${String(sl).padStart(6, '0')}`;
                           return (
-                            <tr key={row.id} style={{ backgroundColor: editingId === row.id ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc', color: '#0f172a' }}>
+                            <tr key={row.id || sl} style={{ backgroundColor: fetchedRecord?.id === row.id ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc', color: '#0f172a' }}>
                               <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{sl}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{row.refNo}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', fontWeight: 600 }}>{row.department}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.registerName}</td>
-                              <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodFrom)}</td>
-                              <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodTo)}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', fontWeight: 600 }}>{row.submittedBy}</td>
-                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0' }}>{row.designation}</td>
-                              <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.rackNo}</td>
-                              <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800 }}>{row.shelfNo}</td>
-                              <td style={{ padding: '0.5rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.retentionPeriod}</td>
-                              <td style={{ padding: '0.45rem 0.4rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                                <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                              <td style={{ padding: '0.5rem 0.5rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>{displayAuto}</td>
+                              <td style={{ padding: '0.5rem 0.55rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.department || row.departmentOrWard || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.55rem', border: '1px solid #e2e8f0', fontWeight: 700 }}>{row.registerName || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: row.rackNo ? '#0f172a' : '#94a3b8' }}>{row.rackNo || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: row.shelfNo ? '#0f172a' : '#94a3b8' }}>{row.shelfNo || '—'}</td>
+                              <td style={{ padding: '0.5rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{row.retentionPeriod || '5 Years'}</td>
+                              <td style={{ padding: '0.45rem 0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'inline-flex', gap: '0.3rem', alignItems: 'center' }}>
                                   <button
                                     type="button"
-                                    onClick={() => handleEditRow(row)}
-                                    title="Edit Register"
-                                    style={{ padding: '0.32rem 0.48rem', borderRadius: '0.32rem', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                    onClick={() => setViewingRecord({ ...row, displaySl: sl, displayAuto })}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.32rem 0.65rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
+                                    title="View Full 27-Field Details"
+                                  >
+                                    <Eye size={13} /> View
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFetchAutoNoQuery(row.refNo || row.autoNo || '');
+                                      setFetchedRecord(row);
+                                      setRackEntry({
+                                        rackNo: row.rackNo || '',
+                                        shelfNo: row.shelfNo || '',
+                                        retentionPeriod: row.retentionPeriod || '5 Years'
+                                      });
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', padding: '0.32rem 0.48rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#16a34a', color: '#ffffff', cursor: 'pointer' }}
+                                    title="Edit Rack / Shelf / Retention"
                                   >
                                     <Edit3 size={13} />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteRow(row)}
-                                    title="Delete Register"
-                                    style={{ padding: '0.32rem 0.48rem', borderRadius: '0.32rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', padding: '0.32rem 0.48rem', borderRadius: '0.35rem', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', cursor: 'pointer' }}
+                                    title="Delete Record"
                                   >
                                     <Trash2 size={13} />
                                   </button>
@@ -1252,6 +1323,106 @@ const RecordRoomDashboard = () => {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Full Record Details Popup Modal (Triggered by View Button) */}
+                {viewingRecord && (
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    onClick={() => setViewingRecord(null)}
+                    style={{
+                      position: 'fixed',
+                      inset: 0,
+                      zIndex: 100020,
+                      backgroundColor: 'rgba(15, 23, 42, 0.6)',
+                      backdropFilter: 'blur(3px)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '1rem'
+                    }}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ width: '100%', maxWidth: '580px', backgroundColor: '#ffffff', borderRadius: '0.9rem', border: '2px solid #1d4ed8', overflow: 'hidden', boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)' }}
+                    >
+                      <div style={{ background: 'linear-gradient(135deg, #071b44 0%, #1d4ed8 100%)', color: '#ffffff', padding: '0.8rem 1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 900, fontSize: '1rem' }}>
+                          <Eye size={18} />
+                          <span>Register Full Details — {viewingRecord.displayAuto}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setViewingRecord(null)}
+                          style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#ffffff', borderRadius: '0.35rem', padding: '0.25rem 0.45rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+                      <div style={{ padding: '0.9rem 1.15rem', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem', fontSize: '0.8rem', maxHeight: '65vh', overflowY: 'auto' }}>
+                        {[
+                          ['1. ID', String(viewingRecord.id || '—')],
+                          ['2. Employee Name', viewingRecord.submittedBy || viewingRecord.employeeName || '—'],
+                          ['3. Designation', viewingRecord.designation || '—'],
+                          ['4. Department / Ward', viewingRecord.department || viewingRecord.departmentOrWard || '—'],
+                          ['5. Register Name', viewingRecord.registerName || '—'],
+                          ['6. Total Pages', String(Number(viewingRecord.totalPages) || 0)],
+                          ['7. Ref. No.', viewingRecord.refNo || '—'],
+                          ['8. Record Type', viewingRecord.recordType === 'WARD' ? 'Ward-wise' : 'Department-wise'],
+                          ['9. Received Date', formatDateDMY(viewingRecord.receivedDate || viewingRecord.createdAt)],
+                          ['10. Period From', formatDateDMY(viewingRecord.periodFrom)],
+                          ['11. Period To', formatDateDMY(viewingRecord.periodTo)],
+                          ['12. Rack No.', viewingRecord.rackNo || '—'],
+                          ['13. Shelf No.', viewingRecord.shelfNo || '—'],
+                          ['14. Retention Period', viewingRecord.retentionPeriod || '5 Years'],
+                          ['15. Size', viewingRecord.bookSize || 'A4 Size Book'],
+                          ['16. Auto Number', viewingRecord.autoNo || `REG-${String(viewingRecord.displaySl).padStart(6, '0')}`],
+                          ['17. Lock Status', viewingRecord.lockStatus || 'Unlocked'],
+                          ['18. Next Field 1', viewingRecord.nextField1 || '—'],
+                          ['19. Next Field 2', viewingRecord.nextField2 || '—'],
+                          ['20. Next Field 3', viewingRecord.nextField3 || '—'],
+                          ['21. Next Field 4', viewingRecord.nextField4 || '—'],
+                          ['22. Next Field 5', viewingRecord.nextField5 || '—'],
+                          ['23. Next Field 6', viewingRecord.nextField6 || '—'],
+                          ['24. Next Field 7', viewingRecord.nextField7 || '—'],
+                          ['25. Next Field 8', viewingRecord.nextField8 || '—'],
+                          ['26. Created At', viewingRecord.createdAt ? new Date(viewingRecord.createdAt).toLocaleString('en-IN') : '—'],
+                          ['27. Updated At', viewingRecord.updatedAt ? new Date(viewingRecord.updatedAt).toLocaleString('en-IN') : '—']
+                        ].map(([lbl, val]) => (
+                          <div key={lbl} style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.4rem 0.6rem' }}>
+                            <div style={{ fontSize: '0.67rem', fontWeight: 800, color: '#64748b' }}>{lbl}</div>
+                            <div style={{ fontWeight: 800, color: '#0f172a', marginTop: '0.1rem', wordBreak: 'break-word' }}>{val}</div>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ padding: '0.7rem 1.2rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFetchAutoNoQuery(viewingRecord.refNo || viewingRecord.autoNo || '');
+                            setFetchedRecord(viewingRecord);
+                            setRackEntry({
+                              rackNo: viewingRecord.rackNo || '',
+                              shelfNo: viewingRecord.shelfNo || '',
+                              retentionPeriod: viewingRecord.retentionPeriod || '5 Years'
+                            });
+                            setViewingRecord(null);
+                          }}
+                          style={{ padding: '0.45rem 1rem', borderRadius: '0.45rem', border: '1.5px solid #2563eb', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          Assign / Update Rack &amp; Shelf
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewingRecord(null)}
+                          style={{ padding: '0.45rem 1.25rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Pagination Footer */}
                 <div style={{ padding: '0.6rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', fontSize: '0.82rem', fontWeight: 700, color: '#334155' }}>
