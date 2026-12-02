@@ -693,7 +693,7 @@ export default function ManualTenderDashboard({
   const [selectedApprovedRateRefFilter, setSelectedApprovedRateRefFilter] = useState('ALL');
 
   // Active Particular Window state (Top-Left Corner Window Selector Buttons)
-  const [activeManualWindow, setActiveManualWindow] = useState('ADD_COMPANY');
+  const [activeManualWindow, setActiveManualWindow] = useState('TENDER_CALL_DETAILS');
 
   // Synchronised Reference Number selection handler across Add Company, Comparative Statement, Approved Rate List & Parent Mode
   const handleSelectReferenceNo = (nextId) => {
@@ -5703,7 +5703,8 @@ export default function ManualTenderDashboard({
         boxShadow: '0 4px 18px rgba(5, 46, 92, 0.1)',
       }}
     >
-      {/* Top Dark Navy Banner – Title on Top-Left Corner Only */}
+      {/* Top Dark Navy Banner – Shown Only for Print/PDF (refProp); Hidden in Live Comparative Statement Tab */}
+      {Boolean(refProp) && (
       <div
         style={{
           backgroundColor: '#052e5c',
@@ -5778,102 +5779,126 @@ export default function ManualTenderDashboard({
           </div>
         </div>
       </div>
+      )}
 
-      {/* Top Info Bar: Left (List Boxes + Save/Lock) & Right (Quotation Call Date, Last Date, Comparative Statement Date, Tender Open Date + Hidden Button) */}
+      {/* Top Info Bar: Live View = Compact Reference No. + Period ONLY + Action Buttons; Print/PDF (refProp) = Full Read-Only Info */}
       <div
         style={{
-          padding: '0.9rem 1.25rem',
+          padding: '0.75rem 1.1rem',
           backgroundColor: '#f8fafc',
           borderBottom: '2px solid #cbd5e1',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-          gap: '1rem 2rem',
-          alignItems: 'start',
+          display: refProp ? 'grid' : 'flex',
+          flexDirection: refProp ? undefined : 'column',
+          gridTemplateColumns: refProp ? 'repeat(auto-fit, minmax(340px, 1fr))' : undefined,
+          gap: refProp ? '1rem 2rem' : '0.65rem',
+          alignItems: refProp ? 'start' : 'stretch',
         }}
       >
-        {/* Left Column: Reference No (List Box + Unique No., Permanent No., Primary No.), Quotation Period (Half-Yearly H1-H2 & Quarterly Q1-Q4 + Financial Year + Auto From/To Date), Ward, Save & Lock Buttons */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+        {/* Left Column (or Compact Top Row in Live View): Reference No. & Period Only */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: '155px 14px 1fr',
-              alignItems: 'center',
-              backgroundColor: '#e0f2fe',
-              padding: '5px 10px',
-              borderRadius: '6px',
-              border: '1px solid #bae6fd',
+              gridTemplateColumns: refProp ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
+              gap: '0.6rem',
             }}
           >
-            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-              Reference No.
-            </span>
-            <span style={{ fontWeight: '900' }}>:</span>
-            {refProp ? (
-              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                {currentManualRecord.referenceNo}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '125px 14px 1fr',
+                alignItems: 'center',
+                backgroundColor: '#e0f2fe',
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: '1px solid #bae6fd',
+              }}
+            >
+              <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+                Reference No. <span style={{ color: '#dc2626' }}>*</span>
               </span>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
-                <select
-                  disabled={false}
-                  value={selectedRefId}
-                  onChange={(e) => handleSelectReferenceNo(e.target.value)}
-                  style={{
-                    flex: '1 1 auto',
-                    minWidth: 0,
-                    padding: '4px 8px',
-                    borderRadius: '5px',
-                    border: '1.5px solid #0284c7',
-                    fontWeight: '800',
-                    fontSize: '0.84rem',
-                    backgroundColor: '#ffffff',
-                    color: '#0f172a',
-                    opacity: 1,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
-                  {allReferenceOptions.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.referenceNo} — {opt.wardName}{' '}
-                      {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
+              <span style={{ fontWeight: '900' }}>:</span>
+              {refProp ? (
+                <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+                  {currentManualRecord.referenceNo}
+                </span>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                  <select
+                    disabled={false}
+                    value={selectedRefId}
+                    onChange={(e) => handleSelectReferenceNo(e.target.value)}
+                    style={{
+                      flex: '1 1 auto',
+                      minWidth: 0,
+                      padding: '4px 8px',
+                      borderRadius: '5px',
+                      border: '1.5px solid #0284c7',
+                      fontWeight: '800',
+                      fontSize: '0.84rem',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      opacity: 1,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                    {allReferenceOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.referenceNo} — {opt.wardName}{' '}
+                        {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '155px 14px 1fr',
-              alignItems: 'center',
-              backgroundColor: '#e0f2fe',
-              padding: '5px 10px',
-              borderRadius: '6px',
-              border: '1px solid #bae6fd',
-            }}
-          >
-            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-              Quotation Period <span style={{ color: '#dc2626' }}>*</span>
-            </span>
-            <span style={{ fontWeight: '900' }}>:</span>
-            {refProp ? (
-              <span style={{ fontWeight: '800', fontSize: '0.85rem', color: '#0f172a' }}>
-                {currentManualRecord.quotationPeriod} (FY {currentManualRecord.financialYear}: {currentManualRecord.periodFromDate} to {currentManualRecord.periodToDate})
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '90px 14px 1fr',
+                alignItems: 'center',
+                backgroundColor: '#e0f2fe',
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: '1px solid #bae6fd',
+              }}
+            >
+              <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+                Period <span style={{ color: '#dc2626' }}>*</span>
               </span>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    flexWrap: 'nowrap',
-                    width: '100%',
-                  }}
-                >
+              <span style={{ fontWeight: '900' }}>:</span>
+              {refProp ? (
+                <span style={{ fontWeight: '800', fontSize: '0.85rem', color: '#0f172a' }}>
+                  {currentManualRecord.quotationPeriod} (FY {currentManualRecord.financialYear}: {currentManualRecord.periodFromDate} to {currentManualRecord.periodToDate})
+                </span>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap', width: '100%' }}>
+                  <select
+                    required
+                    value={currentManualRecord.financialYear || '2026-2027'}
+                    disabled={isTopHalfRedRoundLocked}
+                    onChange={(e) => handleFinancialYearSelectionChange(e.target.value)}
+                    title="Financial Year (April to March)"
+                    style={{
+                      flex: '0 0 auto',
+                      padding: '4px 10px',
+                      borderRadius: '5px',
+                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
+                      fontWeight: '800',
+                      fontSize: '0.83rem',
+                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {FINANCIAL_YEAR_OPTIONS.map((fy) => (
+                      <option key={fy} value={fy}>
+                        FY {fy}
+                      </option>
+                    ))}
+                  </select>
                   <select
                     required
                     value={currentManualRecord.quotationPeriod}
@@ -5889,7 +5914,6 @@ export default function ManualTenderDashboard({
                       fontSize: '0.83rem',
                       backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
                       color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
                       cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
                     }}
                   >
@@ -5908,101 +5932,12 @@ export default function ManualTenderDashboard({
                       ))}
                     </optgroup>
                   </select>
-
-                  <select
-                    required
-                    value={currentManualRecord.financialYear || '2026-2027'}
-                    disabled={isTopHalfRedRoundLocked}
-                    onChange={(e) => handleFinancialYearSelectionChange(e.target.value)}
-                    title="Financial Year (April to March)"
-                    style={{
-                      width: 'auto',
-                      minWidth: 'max-content',
-                      flexShrink: 0,
-                      padding: '4px 26px 4px 10px',
-                      borderRadius: '5px',
-                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.82rem',
-                      whiteSpace: 'nowrap',
-                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    {FINANCIAL_YEAR_OPTIONS.map((fy) => (
-                      <option key={fy} value={fy}>
-                        FY {fy}
-                      </option>
-                    ))}
-                  </select>
                 </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    flexWrap: 'wrap',
-                    fontSize: '0.75rem',
-                    fontWeight: '800',
-                    color: '#0b3558',
-                  }}
-                >
-                  <span>
-                    From <span style={{ color: '#dc2626' }}>*</span>:
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="DD-MM-YYYY"
-                    disabled={isTopHalfRedRoundLocked}
-                    readOnly={isTopHalfRedRoundLocked}
-                    value={currentManualRecord.periodFromDate}
-                    onChange={(e) => updateCurrentManualRecord({ periodFromDate: e.target.value })}
-                    style={{
-                      width: '96px',
-                      padding: '2px 6px',
-                      borderRadius: '4px',
-                      border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.75rem',
-                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                    }}
-                  />
-                  <span>
-                    To <span style={{ color: '#dc2626' }}>*</span>:
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="DD-MM-YYYY"
-                    disabled={isTopHalfRedRoundLocked}
-                    readOnly={isTopHalfRedRoundLocked}
-                    value={currentManualRecord.periodToDate}
-                    onChange={(e) => updateCurrentManualRecord({ periodToDate: e.target.value })}
-                    style={{
-                      width: '96px',
-                      padding: '2px 6px',
-                      borderRadius: '4px',
-                      border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.75rem',
-                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                    }}
-                  />
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
+          {Boolean(refProp) && (
           <div
             style={{
               display: 'grid',
@@ -6020,6 +5955,7 @@ export default function ManualTenderDashboard({
               {currentManualRecord.wardName}
             </span>
           </div>
+          )}
 
           {/* 3. First Save Button (Top Half), 4. Lock Button & Reject / Delete Button (Placed below Ward near Reference No. section) */}
           {!refProp && (
@@ -6394,7 +6330,8 @@ export default function ManualTenderDashboard({
           )}
         </div>
 
-        {/* Right Column: Quotation Call Date, Last Date for Receipt of Quotation, Comparative Statement Date, Tender Open Date & Show / Hide Comparative Statement Button */}
+        {/* Right Column: Shown ONLY in Print/PDF (refProp); All Date Inputs live exclusively in 1. Tender Call for Details */}
+        {Boolean(refProp) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
           <div
             style={{
@@ -6411,34 +6348,9 @@ export default function ManualTenderDashboard({
               Quotation Call Date <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
-            {refProp ? (
-              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                {currentManualRecord.quotationDate}
-              </span>
-            ) : (
-              <input
-                type="text"
-                required
-                placeholder="DD-MM-YYYY"
-                disabled={isTopHalfRedRoundLocked}
-                readOnly={isTopHalfRedRoundLocked}
-                value={currentManualRecord.quotationDate}
-                onChange={(e) => updateCurrentManualRecord({ quotationDate: e.target.value })}
-                style={{
-                  width: '100%',
-                  padding: '4px 8px',
-                  borderRadius: '5px',
-                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                  fontWeight: '800',
-                  fontSize: '0.84rem',
-                  boxSizing: 'border-box',
-                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                }}
-              />
-            )}
+            <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+              {currentManualRecord.quotationDate}
+            </span>
           </div>
 
           <div
@@ -6456,34 +6368,9 @@ export default function ManualTenderDashboard({
               Last Date for Receipt of Quotation <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
-            {refProp ? (
-              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                {currentManualRecord.lastDateForReceipt}
-              </span>
-            ) : (
-              <input
-                type="text"
-                required
-                placeholder="DD-MM-YYYY"
-                disabled={isTopHalfRedRoundLocked}
-                readOnly={isTopHalfRedRoundLocked}
-                value={currentManualRecord.lastDateForReceipt}
-                onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: e.target.value })}
-                style={{
-                  width: '100%',
-                  padding: '4px 8px',
-                  borderRadius: '5px',
-                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                  fontWeight: '800',
-                  fontSize: '0.84rem',
-                  boxSizing: 'border-box',
-                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                }}
-              />
-            )}
+            <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+              {currentManualRecord.lastDateForReceipt}
+            </span>
           </div>
 
           <div
@@ -6501,34 +6388,9 @@ export default function ManualTenderDashboard({
               Comparative Statement Date <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
-            {refProp ? (
-              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                {currentManualRecord.comparativeDate}
-              </span>
-            ) : (
-              <input
-                type="text"
-                required
-                placeholder="DD-MM-YYYY"
-                disabled={isTopHalfRedRoundLocked}
-                readOnly={isTopHalfRedRoundLocked}
-                value={currentManualRecord.comparativeDate}
-                onChange={(e) => updateCurrentManualRecord({ comparativeDate: e.target.value })}
-                style={{
-                  width: '100%',
-                  padding: '4px 8px',
-                  borderRadius: '5px',
-                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                  fontWeight: '800',
-                  fontSize: '0.84rem',
-                  boxSizing: 'border-box',
-                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                }}
-              />
-            )}
+            <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+              {currentManualRecord.comparativeDate}
+            </span>
           </div>
 
           <div
@@ -6546,36 +6408,12 @@ export default function ManualTenderDashboard({
               Tender Open Date <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
-            {refProp ? (
-              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                {currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
-              </span>
-            ) : (
-              <input
-                type="text"
-                required
-                placeholder="DD-MM-YYYY"
-                disabled={isTopHalfRedRoundLocked}
-                readOnly={isTopHalfRedRoundLocked}
-                value={currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
-                onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: e.target.value })}
-                style={{
-                  width: '100%',
-                  padding: '4px 8px',
-                  borderRadius: '5px',
-                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                  fontWeight: '800',
-                  fontSize: '0.84rem',
-                  boxSizing: 'border-box',
-                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                }}
-              />
-            )}
+            <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+              {currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
+            </span>
           </div>
         </div>
+        )}
       </div>
 
       {/* Main Comparative Statement Section (Removed when Reference Number is cancelled/cleared, or hidden when Show / Hide Comparative Statement is toggled) */}
@@ -7063,7 +6901,8 @@ export default function ManualTenderDashboard({
                 </div>
               </div>
 
-              {/* Row 5: Focused 2-Row Preview Table (Row 1 = Active Cursor Row Yellow BG / Red Text, Row 2 = Next Item) */}
+              {/* Row 5: Focused 2-Row Preview Table — Shown ONLY in Full Screen Mode (avoids duplicating full table in normal view) */}
+              {isComparativeFullScreen && (
               <div style={{ border: '1.5px solid #93c5fd', borderRadius: '0.55rem', overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.92rem' }}>
                   <thead>
@@ -7108,6 +6947,7 @@ export default function ManualTenderDashboard({
                   </tbody>
                 </table>
               </div>
+              )}
 
               {/* Row 6: Bottom Action Bar — Save (Enter/F8) | Clear | Success Pill | Next Item (Auto) */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -8986,189 +8826,7 @@ export default function ManualTenderDashboard({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* ── TOP 6-DATE SETTINGS BAR (ONLY these 6 Date Fields Lock Independently — Dim Grey Read-Only when Locked) ── */}
-      {(() => {
-        const toIsoForDateInput = (val) => {
-          const s = String(val || '').trim();
-          if (!s) return '';
-          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-          const m = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
-          return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
-        };
-        const fromIsoToDmy = (val) => {
-          const s = String(val || '').trim();
-          const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-          return m ? `${m[3]}-${m[2]}-${m[1]}` : s;
-        };
-        const dimDateStyle = (baseBorder = '#cbd5e1', baseBg = '#ffffff') => ({
-          padding: '0.3rem 0.45rem',
-          fontSize: '0.78rem',
-          fontWeight: '800',
-          border: `1.5px solid ${isSixDatesLocked ? '#cbd5e1' : baseBorder}`,
-          borderRadius: '6px',
-          backgroundColor: isSixDatesLocked ? '#e2e8f0' : baseBg,
-          color: isSixDatesLocked ? '#64748b' : '#0f172a',
-          opacity: isSixDatesLocked ? 0.85 : 1,
-          cursor: isSixDatesLocked ? 'not-allowed' : 'pointer',
-          height: '32px',
-          boxSizing: 'border-box',
-        });
-        return (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '0.65rem',
-              backgroundColor: '#f8fafc',
-              border: '1.5px solid #cbd5e1',
-              borderRadius: '10px',
-              padding: '0.55rem 0.85rem',
-              alignItems: 'flex-end',
-              justifyContent: 'space-between',
-            }}
-          >
-            {/* 1 & 2. Quotation Period (From Date & To Date) + Blue Period Pill */}
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.55rem', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                <span style={{ fontWeight: '900', fontSize: '0.74rem', color: '#0f172a' }}>
-                  Quotation Period <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                  <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>From *:</label>
-                  <input
-                    type="date"
-                    disabled={isSixDatesLocked}
-                    readOnly={isSixDatesLocked}
-                    value={toIsoForDateInput(currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom)}
-                    onChange={(e) => {
-                      const dmy = fromIsoToDmy(e.target.value);
-                      updateCurrentManualRecord({ periodFromDate: dmy, quotationPeriodFrom: dmy });
-                    }}
-                    style={dimDateStyle('#93c5fd', '#ffffff')}
-                  />
-                  <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>To *:</label>
-                  <input
-                    type="date"
-                    disabled={isSixDatesLocked}
-                    readOnly={isSixDatesLocked}
-                    value={toIsoForDateInput(currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo)}
-                    onChange={(e) => {
-                      const dmy = fromIsoToDmy(e.target.value);
-                      updateCurrentManualRecord({ periodToDate: dmy, quotationPeriodTo: dmy });
-                    }}
-                    style={dimDateStyle('#93c5fd', '#ffffff')}
-                  />
-                </div>
-              </div>
-              <div
-                style={{
-                  backgroundColor: '#dbeafe',
-                  color: '#1e3a8a',
-                  border: '1px solid #93c5fd',
-                  borderRadius: '6px',
-                  padding: '0.35rem 0.75rem',
-                  fontSize: '0.78rem',
-                  fontWeight: '900',
-                  height: '32px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  boxSizing: 'border-box',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {dynamicQuotationPeriodDisplay || 'Select Dates'}
-              </div>
-            </div>
-
-            {/* 3, 4, 5, 6. Four Mandatory Quotation Dates */}
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.55rem', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>
-                  Quotation Call Date <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <input
-                  type="date"
-                  disabled={isSixDatesLocked}
-                  readOnly={isSixDatesLocked}
-                  value={toIsoForDateInput(currentManualRecord.quotationDate)}
-                  onChange={(e) => updateCurrentManualRecord({ quotationDate: fromIsoToDmy(e.target.value) })}
-                  style={dimDateStyle('#cbd5e1', '#ffffff')}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#991b1b' }}>
-                  Last Date for Receipt <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <input
-                  type="date"
-                  disabled={isSixDatesLocked}
-                  readOnly={isSixDatesLocked}
-                  value={toIsoForDateInput(currentManualRecord.lastDateForReceipt)}
-                  onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: fromIsoToDmy(e.target.value) })}
-                  style={dimDateStyle('#fca5a5', '#fff1f2')}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>
-                  Comparative Statement Date <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <input
-                  type="date"
-                  disabled={isSixDatesLocked}
-                  readOnly={isSixDatesLocked}
-                  value={toIsoForDateInput(currentManualRecord.comparativeDate)}
-                  onChange={(e) => updateCurrentManualRecord({ comparativeDate: fromIsoToDmy(e.target.value) })}
-                  style={dimDateStyle('#cbd5e1', '#ffffff')}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>
-                  Tender Open Date <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <input
-                  type="date"
-                  disabled={isSixDatesLocked}
-                  readOnly={isSixDatesLocked}
-                  value={toIsoForDateInput(currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate)}
-                  onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: fromIsoToDmy(e.target.value) })}
-                  style={dimDateStyle('#cbd5e1', '#ffffff')}
-                />
-              </div>
-            </div>
-
-            {/* Save & Lock Dates / Dates Locked ✓ Button (Locks ONLY the 6 Date Fields) */}
-            <button
-              type="button"
-              disabled={isSixDatesLocked || currentManualRecord.isClearedState}
-              onClick={handleSaveAndLockSixDates}
-              title={
-                isSixDatesLocked
-                  ? '6 Quotation Dates are Locked (Read-Only across all pages; Add Company & Reference No. remain active)'
-                  : 'Save & Lock ONLY the 6 Quotation Date Fields'
-              }
-              style={{
-                height: '34px',
-                padding: '0 0.95rem',
-                borderRadius: '7px',
-                border: isSixDatesLocked ? '1.5px solid #94a3b8' : '1.5px solid #15803d',
-                backgroundColor: isSixDatesLocked ? '#94a89a' : '#16a34a',
-                color: '#ffffff',
-                fontWeight: '900',
-                fontSize: '0.78rem',
-                cursor: isSixDatesLocked ? 'not-allowed' : 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {isSixDatesLocked ? '🔒 Dates Locked ✓' : '🔒 Save & Lock Dates'}
-            </button>
-          </div>
-        );
-      })()}
-
-      {/* ── TOP-LEFT CORNER WINDOW NAVIGATION BUTTONS (Left Side Only – Opens Only the Clicked Particular Window) ── */}
+      {/* ── TOP-LEFT CORNER WINDOW NAVIGATION BUTTONS (1. Tender Call for Details as First Button) ── */}
       <div
         style={{
           display: 'flex',
@@ -9183,18 +8841,19 @@ export default function ManualTenderDashboard({
         }}
       >
         {[
-          { id: 'ADD_COMPANY', label: '1. Add Company', color: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd' },
-          { id: 'COMPARATIVE_STATEMENT', label: '2. Comparative Statement', color: '#052e5c', bg: '#e0f2fe', border: '#7dd3fc' },
-          { id: 'LETTERS', label: '3. Letters (Quotation / CS / Supply Order)', color: '#9d174d', bg: '#fdf2f8', border: '#f9a8d4' },
+          { id: 'TENDER_CALL_DETAILS', label: '📅 1. Tender Call for Details', color: '#854d0e', activeBg: '#facc15', activeText: '#0f172a', bg: '#fef08a', border: '#eab308' },
+          { id: 'ADD_COMPANY', label: '2. Add Company', color: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd' },
+          { id: 'COMPARATIVE_STATEMENT', label: '3. Comparative Statement', color: '#581c87', activeBg: '#581c87', activeText: '#ffffff', bg: '#e0f2fe', border: '#7dd3fc' },
+          { id: 'LETTERS', label: '4. Letters (Quotation / CS / Supply Order)', color: '#9d174d', bg: '#fdf2f8', border: '#f9a8d4' },
           {
             id: 'APPROVED_RATE_LIST',
-            label: `4. Approved Price List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
+            label: `5. Approved Price List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
             color: '#15803d',
             bg: '#dcfce7',
             border: '#86efac',
           },
-          { id: 'DATE_SETTINGS', label: '5. Quotation Date Settings', color: '#16365c', bg: '#f1f5f9', border: '#94a3b8' },
-          { id: 'AUDIT_HISTORY', label: '6. Audit History', color: '#0f766e', bg: '#f0fdfa', border: '#5eead4' },
+          { id: 'DATE_SETTINGS', label: '6. Quotation Date Settings', color: '#16365c', bg: '#f1f5f9', border: '#94a3b8' },
+          { id: 'AUDIT_HISTORY', label: '7. Audit History', color: '#0f766e', bg: '#f0fdfa', border: '#5eead4' },
         ].map((winBtn) => {
           const isActive = activeManualWindow === winBtn.id;
           return (
@@ -9203,9 +8862,9 @@ export default function ManualTenderDashboard({
               type="button"
               onClick={() => setActiveManualWindow(winBtn.id)}
               style={{
-                backgroundColor: isActive ? winBtn.color : winBtn.bg,
-                color: isActive ? '#ffffff' : winBtn.color,
-                border: `2px solid ${ isActive ? winBtn.color : winBtn.border }`,
+                backgroundColor: isActive ? (winBtn.activeBg || winBtn.color) : winBtn.bg,
+                color: isActive ? (winBtn.activeText || '#ffffff') : winBtn.color,
+                border: `2px solid ${isActive ? (winBtn.id === 'COMPARATIVE_STATEMENT' ? '#eab308' : winBtn.border) : winBtn.border}`,
                 borderRadius: '8px',
                 padding: '0.45rem 0.9rem',
                 fontWeight: '900',
@@ -9214,7 +8873,7 @@ export default function ManualTenderDashboard({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                boxShadow: isActive ? '0 3px 8px rgba(15, 23, 42, 0.2)' : 'none',
+                boxShadow: isActive ? '0 3px 8px rgba(15, 23, 42, 0.22)' : 'none',
                 transition: 'all 0.15s ease',
               }}
             >
@@ -9223,6 +8882,569 @@ export default function ManualTenderDashboard({
           );
         })}
       </div>
+
+      {/* ── WINDOW 1: 1. TENDER CALL FOR DETAILS (All Quotation Period & 4 Tender Dates Registered Here Only) ── */}
+      {activeManualWindow === 'TENDER_CALL_DETAILS' && (() => {
+        const toIsoForDateInput = (val) => {
+          const s = String(val || '').trim();
+          if (!s) return '';
+          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+          const m = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+          return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+        };
+        const fromIsoToDmy = (val) => {
+          const s = String(val || '').trim();
+          const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+          return m ? `${m[3]}-${m[2]}-${m[1]}` : s;
+        };
+        const isDateFieldDisabled = isTopHalfRedRoundLocked || isSixDatesLocked;
+        const cleanCurrentRef = extractCleanRefNo(currentManualRecord.referenceNo || '');
+        const sqlSavedRowForCurrentRef = (quotationDateSettingsList || []).find(
+          (r) =>
+            cleanCurrentRef &&
+            extractCleanRefNo(r?.referenceNo || '').toLowerCase() === cleanCurrentRef.toLowerCase() &&
+            String(r?.saveStatus || '').toUpperCase() === 'SAVED'
+        );
+        const isRedBoxSavedInDb =
+          Boolean(sqlSavedRowForCurrentRef) ||
+          (currentManualRecord.dateSaveStatus === 'Saved' && isTopHalfAlreadySaved);
+        const isEverythingSavedUnchanged =
+          isRedBoxSavedInDb &&
+          !currentManualRecord.isEditModeUnlockedForSave &&
+          !isTopHalfModifiedAfterSave &&
+          !isBottomHalfModifiedAfterSave;
+        const isFirstSaveDisabled =
+          Boolean(currentManualRecord.isLocked) ||
+          currentManualRecord.isClearedState ||
+          isSavingTopHalf ||
+          isEverythingSavedUnchanged;
+
+        return (
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              border: '2.5px solid #052e5c',
+              borderRadius: '14px',
+              overflow: 'hidden',
+              boxShadow: '0 4px 18px rgba(5, 46, 92, 0.12)',
+            }}
+          >
+            {/* Dark Navy Hospital Header Banner */}
+            <div
+              style={{
+                background: 'linear-gradient(90deg, #04244b 0%, #0b3b75 50%, #04244b 100%)',
+                color: '#ffffff',
+                padding: '0.85rem 1.35rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+              }}
+            >
+              <div
+                style={{
+                  width: '54px',
+                  height: '54px',
+                  borderRadius: '27px',
+                  backgroundColor: '#ffffff',
+                  border: '2px solid #facc15',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '3px',
+                  flexShrink: 0,
+                }}
+              >
+                <img
+                  src="/tn-emblem.png"
+                  alt="TN Emblem"
+                  style={{ width: '44px', height: '44px', objectFit: 'contain' }}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+              </div>
+              <div style={{ textAlign: 'left' }}>
+                <div
+                  style={{
+                    fontSize: '1.3rem',
+                    fontWeight: '900',
+                    letterSpacing: '0.03em',
+                    fontFamily: 'Georgia, serif',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  GOVERNMENT HOSPITAL, VIRUDHACHALAM – CUDDALORE DISTRICT
+                </div>
+                <div style={{ marginTop: '6px' }}>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      backgroundColor: '#fde047',
+                      color: '#0f172a',
+                      padding: '4px 18px',
+                      borderRadius: '14px',
+                      fontWeight: '900',
+                      fontSize: '0.96rem',
+                      border: '2px solid #ef4444',
+                    }}
+                  >
+                    📅 1. Tender Call for Details – ஒப்பந்தப்புள்ளி தேதி விவரங்கள்
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 2-Column Info Grid (Reference No., Quotation Period, Ward | 4 Tender Dates) */}
+            <div
+              style={{
+                padding: '1rem 1.25rem',
+                backgroundColor: '#f8fafc',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+                gap: '0.9rem 1.8rem',
+                alignItems: 'start',
+              }}
+            >
+              {/* Left Column: Reference No., Quotation Period, Ward */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '155px 14px 1fr',
+                    alignItems: 'center',
+                    backgroundColor: '#e0f2fe',
+                    padding: '6px 10px',
+                    borderRadius: '7px',
+                    border: '1px solid #bae6fd',
+                  }}
+                >
+                  <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>Reference No.</span>
+                  <span style={{ fontWeight: '900' }}>:</span>
+                  <select
+                    value={selectedRefId}
+                    onChange={(e) => handleSelectReferenceNo(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '5px 8px',
+                      borderRadius: '5px',
+                      border: '1.5px solid #0284c7',
+                      fontWeight: '800',
+                      fontSize: '0.84rem',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                    {allReferenceOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.referenceNo} — {opt.wardName}{' '}
+                        {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '155px 14px 1fr',
+                    alignItems: 'center',
+                    backgroundColor: '#e0f2fe',
+                    padding: '6px 10px',
+                    borderRadius: '7px',
+                    border: '1px solid #bae6fd',
+                  }}
+                >
+                  <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+                    Quotation Period <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                  <span style={{ fontWeight: '900' }}>:</span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <select
+                        required
+                        value={currentManualRecord.quotationPeriod}
+                        disabled={isDateFieldDisabled}
+                        onChange={(e) => handleQuotationPeriodSelectionChange(e.target.value)}
+                        style={{
+                          flex: '1 1 160px',
+                          padding: '5px 8px',
+                          borderRadius: '5px',
+                          border: isDateFieldDisabled ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
+                          fontWeight: '800',
+                          fontSize: '0.83rem',
+                          backgroundColor: isDateFieldDisabled ? '#e2e8f0' : '#ffffff',
+                          color: isDateFieldDisabled ? '#475569' : '#0f172a',
+                          cursor: isDateFieldDisabled ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        <optgroup label="Half-Yearly Selection (Financial Year: April to March)">
+                          {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Half-Yearly Selection').map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.value}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Quarter-wise Selection (Financial Year: April to March)">
+                          {QUOTE_PERIOD_OPTIONS.filter((o) => o.group === 'Quarter-wise Selection').map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.value}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+
+                      <select
+                        required
+                        value={currentManualRecord.financialYear || '2026-2027'}
+                        disabled={isDateFieldDisabled}
+                        onChange={(e) => handleFinancialYearSelectionChange(e.target.value)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '5px',
+                          border: isDateFieldDisabled ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
+                          fontWeight: '800',
+                          fontSize: '0.82rem',
+                          backgroundColor: isDateFieldDisabled ? '#e2e8f0' : '#ffffff',
+                          color: isDateFieldDisabled ? '#475569' : '#0f172a',
+                          cursor: isDateFieldDisabled ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {FINANCIAL_YEAR_OPTIONS.map((fy) => (
+                          <option key={fy} value={fy}>
+                            FY {fy}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '0.78rem', fontWeight: '800', color: '#0b3558' }}>
+                      <span>From <span style={{ color: '#dc2626' }}>*</span>:</span>
+                      <input
+                        type="date"
+                        disabled={isDateFieldDisabled}
+                        readOnly={isDateFieldDisabled}
+                        value={toIsoForDateInput(currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom)}
+                        onChange={(e) => {
+                          const dmy = fromIsoToDmy(e.target.value);
+                          updateCurrentManualRecord({ periodFromDate: dmy, quotationPeriodFrom: dmy });
+                        }}
+                        style={{
+                          padding: '3px 6px',
+                          borderRadius: '5px',
+                          border: isDateFieldDisabled ? '1px solid #94a3b8' : '1.5px solid #0284c7',
+                          fontWeight: '800',
+                          fontSize: '0.78rem',
+                          backgroundColor: isDateFieldDisabled ? '#e2e8f0' : '#ffffff',
+                          color: isDateFieldDisabled ? '#475569' : '#0f172a',
+                        }}
+                      />
+                      <span>To <span style={{ color: '#dc2626' }}>*</span>:</span>
+                      <input
+                        type="date"
+                        disabled={isDateFieldDisabled}
+                        readOnly={isDateFieldDisabled}
+                        value={toIsoForDateInput(currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo)}
+                        onChange={(e) => {
+                          const dmy = fromIsoToDmy(e.target.value);
+                          updateCurrentManualRecord({ periodToDate: dmy, quotationPeriodTo: dmy });
+                        }}
+                        style={{
+                          padding: '3px 6px',
+                          borderRadius: '5px',
+                          border: isDateFieldDisabled ? '1px solid #94a3b8' : '1.5px solid #0284c7',
+                          fontWeight: '800',
+                          fontSize: '0.78rem',
+                          backgroundColor: isDateFieldDisabled ? '#e2e8f0' : '#ffffff',
+                          color: isDateFieldDisabled ? '#475569' : '#0f172a',
+                        }}
+                      />
+                      {dynamicQuotationPeriodDisplay && (
+                        <span style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', border: '1px solid #93c5fd', borderRadius: '5px', padding: '2px 8px', fontSize: '0.74rem', fontWeight: '900' }}>
+                          {dynamicQuotationPeriodDisplay}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '155px 14px 1fr',
+                    alignItems: 'center',
+                    backgroundColor: '#e0f2fe',
+                    padding: '6px 10px',
+                    borderRadius: '7px',
+                    border: '1px solid #bae6fd',
+                  }}
+                >
+                  <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>Ward</span>
+                  <span style={{ fontWeight: '900' }}>:</span>
+                  <span style={{ fontWeight: '800', fontSize: '0.86rem', color: '#0f172a' }}>
+                    {currentManualRecord.wardName || '—'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Right Column: 4 Tender Date Fields */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                {[
+                  {
+                    label: 'Quotation Call Date',
+                    value: currentManualRecord.quotationDate,
+                    onChange: (dmy) => updateCurrentManualRecord({ quotationDate: dmy }),
+                  },
+                  {
+                    label: 'Last Date for Receipt of Quotation',
+                    value: currentManualRecord.lastDateForReceipt,
+                    onChange: (dmy) => updateCurrentManualRecord({ lastDateForReceipt: dmy }),
+                  },
+                  {
+                    label: 'Comparative Statement Date',
+                    value: currentManualRecord.comparativeDate,
+                    onChange: (dmy) => updateCurrentManualRecord({ comparativeDate: dmy }),
+                  },
+                  {
+                    label: 'Tender Open Date',
+                    value: currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate,
+                    onChange: (dmy) => updateCurrentManualRecord({ tenderOpenDate: dmy }),
+                  },
+                ].map((df) => (
+                  <div
+                    key={df.label}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '235px 14px 1fr',
+                      alignItems: 'center',
+                      backgroundColor: '#e0f2fe',
+                      padding: '6px 10px',
+                      borderRadius: '7px',
+                      border: '1px solid #bae6fd',
+                    }}
+                  >
+                    <span style={{ fontWeight: '900', fontSize: '0.85rem', color: '#0f172a' }}>
+                      {df.label} <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                    <span style={{ fontWeight: '900' }}>:</span>
+                    <input
+                      type="date"
+                      required
+                      disabled={isDateFieldDisabled}
+                      readOnly={isDateFieldDisabled}
+                      value={toIsoForDateInput(df.value)}
+                      onChange={(e) => df.onChange(fromIsoToDmy(e.target.value))}
+                      style={{
+                        width: '100%',
+                        padding: '5px 8px',
+                        borderRadius: '5px',
+                        border: isDateFieldDisabled ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
+                        fontWeight: '800',
+                        fontSize: '0.84rem',
+                        boxSizing: 'border-box',
+                        backgroundColor: isDateFieldDisabled ? '#e2e8f0' : '#ffffff',
+                        color: isDateFieldDisabled ? '#475569' : '#0f172a',
+                        cursor: isDateFieldDisabled ? 'not-allowed' : 'pointer',
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Action Buttons Row (Save, Lock, Save & Lock Dates, SQL Saved, Reject/Delete, Cancel All) */}
+            <div
+              style={{
+                padding: '0.75rem 1.25rem 0.95rem',
+                backgroundColor: '#ffffff',
+                borderTop: '1.5px solid #cbd5e1',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.6rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={isFirstSaveDisabled}
+                  onClick={handleSaveQuotationDatesToSql}
+                  style={{
+                    backgroundColor: isFirstSaveDisabled ? '#94a3b8' : '#16a34a',
+                    color: '#ffffff',
+                    border: isFirstSaveDisabled ? '2px solid #64748b' : '2px solid #15803d',
+                    borderRadius: '6px',
+                    padding: '6px 16px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: isFirstSaveDisabled ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Save size={14} />{' '}
+                  {isSavingTopHalf ? 'Saving...' : isEverythingSavedUnchanged ? '✓ Saved' : 'Save'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleLockQuotationDates}
+                  style={{
+                    backgroundColor: currentManualRecord.isLocked ? '#dc2626' : '#052e5c',
+                    color: '#ffffff',
+                    border: currentManualRecord.isLocked ? '2px solid #991b1b' : '2px solid #04244b',
+                    borderRadius: '6px',
+                    padding: '6px 16px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Lock size={14} /> {currentManualRecord.isLocked ? 'Locked (Unlock)' : 'Lock'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSixDatesLocked || currentManualRecord.isClearedState}
+                  onClick={handleSaveAndLockSixDates}
+                  style={{
+                    backgroundColor: isSixDatesLocked ? '#94a89a' : '#15803d',
+                    color: '#ffffff',
+                    border: isSixDatesLocked ? '1.5px solid #94a3b8' : '1.5px solid #166534',
+                    borderRadius: '6px',
+                    padding: '6px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.82rem',
+                    cursor: isSixDatesLocked ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  {isSixDatesLocked ? '🔒 Dates Locked ✓' : '🔒 Save & Lock Dates'}
+                </button>
+
+                {(isTopHalfAlreadySaved || currentManualRecord.isLocked) && (
+                  <span
+                    style={{
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      color: '#15803d',
+                      backgroundColor: '#dcfce7',
+                      border: '1px solid #86efac',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                    }}
+                  >
+                    ✓ SQL Saved {currentManualRecord.isLocked ? '• 🔒 Locked (Read-Only)' : ''}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleOpenRejectDeleteModal}
+                  style={{
+                    backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#ffffff',
+                    color: currentManualRecord.isClearedState ? '#64748b' : '#dc2626',
+                    border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #dc2626',
+                    borderRadius: '6px',
+                    padding: '6px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Trash2 size={14} /> Reject / Delete
+                </button>
+
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleOpenCancelAllModal}
+                  style={{
+                    backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
+                    color: '#ffffff',
+                    border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
+                    borderRadius: '6px',
+                    padding: '6px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <X size={14} /> Cancel All
+                </button>
+              </div>
+
+              {topHalfSaveBannerMsg && (
+                <div
+                  style={{
+                    backgroundColor: '#dcfce7',
+                    color: '#14532d',
+                    border: '1.5px solid #22c55e',
+                    borderRadius: '6px',
+                    padding: '5px 10px',
+                    fontSize: '0.78rem',
+                    fontWeight: '900',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <span>{topHalfSaveBannerMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTopHalfSaveBannerMsg('')}
+                    style={{ background: 'transparent', border: 'none', color: '#14532d', fontWeight: '900', cursor: 'pointer' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {/* Compact Tamil Workflow Strip */}
+              <div
+                style={{
+                  backgroundColor: '#fefce8',
+                  border: '1px solid #fde047',
+                  borderRadius: '8px',
+                  padding: '0.55rem 0.85rem',
+                  fontSize: '0.8rem',
+                  fontWeight: '800',
+                  color: '#713f12',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                }}
+              >
+                <span style={{ backgroundColor: '#facc15', color: '#0f172a', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
+                  செயல்முறை (Workflow):
+                </span>
+                <span>1️⃣ Tender Call for Details-ல் Reference No., Period & 4 தேதிகளைப் பதிவு செய்து Save செய்யவும்</span>
+                <span>→</span>
+                <span>2️⃣ Add Company-ல் நிறுவனங்களைச் சேர்க்கவும்</span>
+                <span>→</span>
+                <span>3️⃣ Comparative Statement-ல் விலை (Rate) உள்ளிட்டு L1 ஒப்பிட்டு Excel / PDF எடுக்கவும்.</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── WINDOW 1: STEP 3 – ADD COMPANY BAR (Opens Only When 1. Add Company is Clicked) ── */}
       {activeManualWindow === 'ADD_COMPANY' && (
