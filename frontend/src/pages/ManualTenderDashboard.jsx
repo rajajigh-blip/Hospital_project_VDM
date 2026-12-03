@@ -3,6 +3,7 @@ import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   Plus,
   Trash2,
@@ -2718,7 +2719,7 @@ export default function ManualTenderDashboard({
   // Ref for Comparative Statement horizontal table scroll (Markers A & B: « / » bar)
   const compTableScrollRef = useRef(null);
 
-  // Marker C: Download Complete Comparative Statement as Styled .xlsx with Live Formulas & Company-wise Totals
+  // Marker C: Download Complete Comparative Statement as Styled .xlsx with Content-Based Dynamic Auto-Fit Column Widths & 100% Reliable Fallback
   const handleDownloadComparativeExcel = async () => {
     if (currentManualRecord.isClearedState) {
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
@@ -2730,10 +2731,18 @@ export default function ManualTenderDashboard({
       showToast('⚠️ Comparative Statement-ல் எந்தப் பொருளும் இல்லை.');
       return;
     }
+    const fmtSlashExcel = (v) => String(v || '').trim().replace(/[-.]/g, '/');
+    const safeRef = String(currentManualRecord.referenceNo || 'Comparative_Statement')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 45);
+    const fileName = `Comparative_Statement_${safeRef}.xlsx`;
+
     try {
-      const ExcelJSModule = await import('exceljs');
-      const ExcelJS = ExcelJSModule.default || ExcelJSModule;
-      const wb = new ExcelJS.Workbook();
+      const ExcelCtor = ExcelJS?.Workbook ? ExcelJS : (ExcelJS?.default?.Workbook ? ExcelJS.default : null);
+      if (!ExcelCtor) {
+        throw new Error('ExcelJS Workbook constructor unavailable');
+      }
+      const wb = new ExcelCtor.Workbook();
       wb.creator = 'Government Hospital Virudhachalam';
       wb.created = new Date();
       const ws = wb.addWorksheet('Comparative Statement', {
@@ -2758,19 +2767,6 @@ export default function ManualTenderDashboard({
       const selectedCompCol = lastCompCol + 2;
       const totalCols = selectedCompCol;
 
-      // Column widths
-      ws.getColumn(1).width = 8;
-      ws.getColumn(2).width = 34;
-      ws.getColumn(3).width = 11;
-      ws.getColumn(4).width = 14;
-      ws.getColumn(5).width = 14;
-      ws.getColumn(6).width = 14;
-      for (let c = firstCompCol; c <= lastCompCol; c++) {
-        ws.getColumn(c).width = 18;
-      }
-      ws.getColumn(lowestRateCol).width = 16;
-      ws.getColumn(selectedCompCol).width = 24;
-
       // Row 1: Hospital Name Banner
       ws.mergeCells(1, 1, 1, totalCols);
       const r1 = ws.getCell(1, 1);
@@ -2790,20 +2786,19 @@ export default function ManualTenderDashboard({
       ws.getRow(3).height = 22;
 
       // Rows 5-7: Metadata (Ref No, Period DD/MM/YYYY to DD/MM/YYYY, Ward, 4 Dates, Total Items & Total Companies)
-      const fmtSlashExcel = (v) => String(v || '').trim().replace(/[-.]/g, '/');
       const periodLine = `${fmtSlashExcel(currentManualRecord.periodFromDate)} to ${fmtSlashExcel(currentManualRecord.periodToDate)} (${currentManualRecord.quotationPeriod || ''} | FY ${currentManualRecord.financialYear || ''})`;
       ws.getCell(5, 1).value = 'Reference No.';
       ws.getCell(5, 2).value = `${currentManualRecord.referenceNo || ''} — ${currentManualRecord.wardName || ''}`;
       ws.getCell(5, 5).value = 'Quotation Call Date';
       ws.getCell(5, 6).value = currentManualRecord.quotationDate || '';
-      ws.getCell(5, 7).value = 'Last Date for Receipt of Quotation';
+      ws.getCell(5, 7).value = 'Last Date for Receipt';
       ws.getCell(5, 8).value = currentManualRecord.lastDateForReceipt || '';
       if (totalCols >= 10) {
-        ws.getCell(5, 9).value = 'Comparative Statement Date';
+        ws.getCell(5, 9).value = 'CS Date';
         ws.getCell(5, 10).value = currentManualRecord.comparativeDate || '';
       }
 
-      ws.getCell(6, 1).value = 'Quotation Period';
+      ws.getCell(6, 1).value = 'Period';
       ws.getCell(6, 2).value = periodLine;
       ws.getCell(6, 5).value = 'Tender Open Date';
       ws.getCell(6, 6).value = currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate || '';
@@ -2847,11 +2842,22 @@ export default function ManualTenderDashboard({
       ws.getCell(9, lowestRateCol).alignment = { horizontal: 'center', vertical: 'middle' };
       ws.getRow(9).height = 22;
 
+      // Track max character length per column (1-indexed) for true Content-Based Dynamic Auto-Fit Width
+      const colMaxLen = Array(totalCols + 1).fill(6);
+      const trackLen = (colIdx, textVal) => {
+        const lines = String(textVal ?? '').split('\n');
+        const longest = lines.reduce((m, line) => Math.max(m, line.trim().length), 0);
+        if (longest > colMaxLen[colIdx]) colMaxLen[colIdx] = longest;
+      };
+      const fmtAmtLen = (n) =>
+        Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
       // Row 10: Table Column Headers
-      const baseHeaders = ['Sl. No.', 'Item Name', 'Per Unit', 'Required Qty.', 'TNMSC Rate (₹)', 'Old Rate (₹)'];
+      const baseHeaders = ['Sl. No.', 'Item Name', 'Unit', 'Required Qty.', 'TNMSC Rate (₹)', 'Old Rate (₹)'];
       baseHeaders.forEach((h, i) => {
         const cell = ws.getCell(10, i + 1);
         cell.value = h;
+        trackLen(i + 1, h);
         const bg = i === 4 ? 'FF6B21A8' : i === 5 ? 'FF92400E' : 'FF052E5C';
         cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
@@ -2860,13 +2866,16 @@ export default function ManualTenderDashboard({
       if (comps.length === 0) {
         const cell = ws.getCell(10, firstCompCol);
         cell.value = 'Company 1';
+        trackLen(firstCompCol, 'Company 1');
         cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
         cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       } else {
         comps.forEach((c, idx) => {
           const cell = ws.getCell(10, firstCompCol + idx);
-          cell.value = `Company ${idx + 1}\n${c.name || ''}`;
+          const headerTxt = `Company ${idx + 1}\n${c.name || ''}`;
+          cell.value = headerTxt;
+          trackLen(firstCompCol + idx, headerTxt);
           cell.font = { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
           cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
@@ -2874,12 +2883,14 @@ export default function ManualTenderDashboard({
       }
       const lrHead = ws.getCell(10, lowestRateCol);
       lrHead.value = 'Lowest Rate (₹)';
+      trackLen(lowestRateCol, 'Lowest Rate (₹)');
       lrHead.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
       lrHead.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF15803D' } };
       lrHead.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
       const scHead = ws.getCell(10, selectedCompCol);
-      scHead.value = 'Selected Company (L1)';
+      scHead.value = 'Selected Company';
+      trackLen(selectedCompCol, 'Selected Company');
       scHead.font = { bold: true, size: 10, color: { argb: 'FF0F172A' } };
       scHead.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFACC15' } };
       scHead.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
@@ -2896,54 +2907,76 @@ export default function ManualTenderDashboard({
       const lastCompColLtr = colLetter(lastCompCol);
       const lowestRateColLtr = colLetter(lowestRateCol);
 
-      // Data Rows (Row 11+)
+      // Data Rows (Row 11+) — All 184+ Items & All Companies
       const dataStartRow = 11;
       rows.forEach((r, idx) => {
         const rn = dataStartRow + idx;
         ws.getCell(rn, 1).value = idx + 1;
         ws.getCell(rn, 1).alignment = { horizontal: 'center', vertical: 'middle' };
-        ws.getCell(rn, 2).value = r.itemName || '';
+        trackLen(1, String(idx + 1));
+
+        const fullItemName = String(r.itemName || '').trim();
+        ws.getCell(rn, 2).value = fullItemName;
         ws.getCell(rn, 2).font = { bold: true, size: 10 };
-        ws.getCell(rn, 3).value = r.unit || 'No';
+        ws.getCell(rn, 2).alignment = { horizontal: 'left', vertical: 'middle' };
+        trackLen(2, fullItemName);
+
+        const unitTxt = String(r.unit || 'No');
+        ws.getCell(rn, 3).value = unitTxt;
         ws.getCell(rn, 3).alignment = { horizontal: 'center', vertical: 'middle' };
-        ws.getCell(rn, 4).value = Number(r.requiredQty || 0);
+        trackLen(3, unitTxt);
+
+        const qtyVal = Number(r.requiredQty || 0);
+        ws.getCell(rn, 4).value = qtyVal;
         ws.getCell(rn, 4).alignment = { horizontal: 'center', vertical: 'middle' };
-        ws.getCell(rn, 5).value = Number(r.tnmscRate || 0);
-        ws.getCell(rn, 5).numFmt = '0.00';
-        ws.getCell(rn, 6).value = Number(r.oldRate || 0);
-        ws.getCell(rn, 6).numFmt = '0.00';
+        trackLen(4, String(qtyVal));
+
+        const tnmscVal = Number(r.tnmscRate || 0);
+        ws.getCell(rn, 5).value = tnmscVal;
+        ws.getCell(rn, 5).numFmt = '#,##0.00';
+        ws.getCell(rn, 5).alignment = { horizontal: 'right', vertical: 'middle' };
+        trackLen(5, fmtAmtLen(tnmscVal));
+
+        const oldVal = Number(r.oldRate || 0);
+        ws.getCell(rn, 6).value = oldVal;
+        ws.getCell(rn, 6).numFmt = '#,##0.00';
+        ws.getCell(rn, 6).alignment = { horizontal: 'right', vertical: 'middle' };
+        trackLen(6, fmtAmtLen(oldVal));
 
         comps.forEach((c, cIdx) => {
           const rawVal = currentManualRecord.ratesMap?.[c.id]?.[r.id];
-          const numVal = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : null;
+          const numVal = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : 0;
           const cell = ws.getCell(rn, firstCompCol + cIdx);
-          if (numVal !== null) {
-            cell.value = numVal;
-            cell.numFmt = '0.00';
-          }
+          cell.value = numVal;
+          cell.numFmt = '#,##0.00';
           cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          trackLen(firstCompCol + cIdx, fmtAmtLen(numVal));
         });
 
         const rangeStr = `${firstCompColLtr}${rn}:${lastCompColLtr}${rn}`;
         const headerRangeStr = `$${firstCompColLtr}$10:$${lastCompColLtr}$10`;
         const lrCell = ws.getCell(rn, lowestRateCol);
+        const lrNum = r.lowestRate !== null && Number(r.lowestRate) > 0 ? Number(r.lowestRate) : null;
         lrCell.value = {
           formula: `IFERROR(AGGREGATE(15,6,${rangeStr}/(${rangeStr}>0),1),"")`,
-          result: r.lowestRate !== null && r.lowestRate > 0 ? Number(r.lowestRate) : '',
+          result: lrNum !== null ? lrNum : '',
         };
-        lrCell.numFmt = '0.00';
+        lrCell.numFmt = '#,##0.00';
         lrCell.font = { bold: true, color: { argb: 'FF14532D' } };
         lrCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
         lrCell.alignment = { horizontal: 'right', vertical: 'middle' };
+        if (lrNum !== null) trackLen(lowestRateCol, fmtAmtLen(lrNum));
 
+        const winComp = String(r.selectedCompanyName || r.lowestCompany || '').trim();
         const scCell = ws.getCell(rn, selectedCompCol);
         scCell.value = {
           formula: `IF(${lowestRateColLtr}${rn}="","",INDEX(${headerRangeStr},1,MATCH(${lowestRateColLtr}${rn},${rangeStr},0)))`,
-          result: r.lowestCompany || '',
+          result: winComp,
         };
         scCell.font = { bold: true, color: { argb: 'FF713F12' } };
         scCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } };
-        scCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        scCell.alignment = { horizontal: 'left', vertical: 'middle' };
+        trackLen(selectedCompCol, winComp);
 
         for (let cc = 1; cc <= totalCols; cc++) {
           ws.getCell(rn, cc).border = thinBorder;
@@ -2976,9 +3009,10 @@ export default function ManualTenderDashboard({
         tCell.font = { bold: true, size: 10, color: { argb: 'FF1E3A8A' } };
         tCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
         tCell.alignment = { horizontal: 'right', vertical: 'middle' };
+        trackLen(firstCompCol + cIdx, `₹${fmtAmtLen(manualTotal)}`);
       });
 
-      const l1GrandTotal = rows.reduce((sum, r) => sum + (r.lowestRate > 0 ? Number(r.lowestRate) * Number(r.requiredQty || 0) : 0), 0);
+      const l1GrandTotal = rows.reduce((sum, r) => sum + (Number(r.lowestRate || 0) > 0 ? Number(r.lowestRate) * Number(r.requiredQty || 0) : 0), 0);
       const l1TotCell = ws.getCell(totalRowNum, lowestRateCol);
       l1TotCell.value = {
         formula: `SUMPRODUCT($D$${dataStartRow}:$D$${dataEndRow},${lowestRateColLtr}${dataStartRow}:${lowestRateColLtr}${dataEndRow})`,
@@ -2988,16 +3022,26 @@ export default function ManualTenderDashboard({
       l1TotCell.font = { bold: true, size: 10, color: { argb: 'FF14532D' } };
       l1TotCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBBF7D0' } };
       l1TotCell.alignment = { horizontal: 'right', vertical: 'middle' };
+      trackLen(lowestRateCol, `₹${fmtAmtLen(l1GrandTotal)}`);
 
       const sumNoteCell = ws.getCell(totalRowNum, selectedCompCol);
       sumNoteCell.value = `Items: ${rows.length} | Companies: ${comps.length}`;
       sumNoteCell.font = { bold: true, size: 9.5, color: { argb: 'FF0F172A' } };
       sumNoteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF08A' } };
       sumNoteCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      trackLen(selectedCompCol, sumNoteCell.value);
+
       for (let cc = 1; cc <= totalCols; cc++) {
         ws.getCell(totalRowNum, cc).border = thinBorder;
       }
       ws.getRow(totalRowNum).height = 24;
+
+      // Apply True Content-Based Dynamic Auto-Fit Width to EVERY Column (Zero Fixed Widths!)
+      for (let cc = 1; cc <= totalCols; cc++) {
+        const minW = cc === 1 ? 7 : cc === 3 || cc === 4 ? 9 : 12;
+        const maxW = cc === 2 ? 65 : cc === selectedCompCol ? 42 : 34;
+        ws.getColumn(cc).width = Math.min(maxW, Math.max(minW, Math.ceil(colMaxLen[cc] * 1.12) + 3));
+      }
 
       // Footer Note
       const footRow = totalRowNum + 2;
@@ -3023,23 +3067,70 @@ export default function ManualTenderDashboard({
       });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const safeRef = String(currentManualRecord.referenceNo || 'Comparative_Statement')
-        .replace(/[^a-zA-Z0-9_-]/g, '_')
-        .slice(0, 45);
       a.href = url;
-      a.download = `Comparative_Statement_${safeRef}.xlsx`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
       showToast(`✓ Downloaded Comparative Statement Excel (${rows.length} Items, ${comps.length} Companies)!`);
     } catch (err) {
-      console.error('Comparative Excel download error:', err);
-      showToast('⚠️ Comparative Excel பதிவிறக்கம் தோல்வியடைந்தது.');
+      console.error('Comparative ExcelJS error, falling back to SheetJS XLSX:', err);
+      try {
+        // 100% Reliable SheetJS Fallback with Dynamic Auto-Fit Column Widths
+        const aoa = [
+          ['GOVERNMENT HOSPITAL, VIRUDHACHALAM – CUDDALORE DISTRICT'],
+          ['COMPARATIVE STATEMENT'],
+          [`Reference No.: ${currentManualRecord.referenceNo || ''}`, `Ward: ${currentManualRecord.wardName || ''}`, `Period: ${fmtSlashExcel(currentManualRecord.periodFromDate)} to ${fmtSlashExcel(currentManualRecord.periodToDate)}`],
+          [],
+          [
+            'Sl. No.',
+            'Item Name',
+            'Unit',
+            'Required Qty.',
+            'TNMSC Rate (₹)',
+            'Old Rate (₹)',
+            ...comps.map((c, i) => c.name || `Company ${i + 1}`),
+            'Lowest Rate (₹)',
+            'Selected Company',
+          ],
+          ...rows.map((r, idx) => [
+            idx + 1,
+            String(r.itemName || ''),
+            String(r.unit || 'No'),
+            Number(r.requiredQty || 0),
+            Number(r.tnmscRate || 0),
+            Number(r.oldRate || 0),
+            ...comps.map((c) => {
+              const rawVal = currentManualRecord.ratesMap?.[c.id]?.[r.id];
+              return rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : 0;
+            }),
+            r.lowestRate !== null && Number(r.lowestRate) > 0 ? Number(r.lowestRate) : '',
+            String(r.selectedCompanyName || r.lowestCompany || ''),
+          ]),
+        ];
+        const wsFallback = XLSX.utils.aoa_to_sheet(aoa);
+        const headersRow = aoa[4];
+        wsFallback['!cols'] = headersRow.map((_, ci) => {
+          let maxL = 8;
+          for (let ri = 4; ri < aoa.length; ri++) {
+            const v = String(aoa[ri]?.[ci] ?? '');
+            if (v.length > maxL) maxL = v.length;
+          }
+          return { wch: Math.min(60, maxL + 4) };
+        });
+        const wbFallback = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wbFallback, wsFallback, 'Comparative Statement');
+        XLSX.writeFile(wbFallback, fileName);
+        showToast(`✓ Downloaded Comparative Statement Excel (${rows.length} Items, ${comps.length} Companies)!`);
+      } catch (fallbackErr) {
+        console.error('Comparative Excel fallback error:', fallbackErr);
+        showToast(`⚠️ Comparative Excel பதிவிறக்கம் தோல்வியடைந்தது: ${fallbackErr?.message || err?.message || 'Error'}`);
+      }
     }
   };
 
-  // Comparative Statement – 90° Vertical Header Multi-Page PDF (A4, Max 10 Chars Vertical Headers, Centre-Aligned, Zero Gaps)
+  // Comparative Statement – Content-Based Dynamic Auto-Fit Multi-Page PDF (Auto Landscape/Portrait, Full Item Name, Right-Aligned Amounts, Zero Empty Gaps)
   const handleDownloadComparativeVerticalPdf = () => {
     if (currentManualRecord.isClearedState) {
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
@@ -3052,27 +3143,29 @@ export default function ManualTenderDashboard({
       return;
     }
     try {
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pageW = doc.internal.pageSize.getWidth(); // 210mm
+      // Auto-select Landscape when 3+ companies so all columns fit cleanly without cramping
+      const useLandscape = comps.length >= 3;
+      const doc = new jsPDF({ orientation: useLandscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = doc.internal.pageSize.getWidth(); // 297mm (landscape) or 210mm (portrait)
+      const pageH = doc.internal.pageSize.getHeight(); // 210mm or 297mm
       const marginX = 6;
-      const usableW = pageW - marginX * 2; // 198mm
-      const trunc10 = (val) => String(val || '').trim().slice(0, 10);
-
+      const usableW = pageW - marginX * 2;
       const hasNonAscii = (str) => /[^\x00-\x7F]/.test(String(str || ''));
+      const fmtAmtPdf = (n) =>
+        Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-      // High-DPI Canvas text renderer for 100% crisp Tamil Unicode & 90° vertical headers inside jsPDF
+      // High-DPI Canvas text renderer for 100% crisp Tamil Unicode inside jsPDF
       const renderCrispTextImage = ({
         text,
         widthMm,
         heightMm,
-        fontSizePt = 9,
+        fontSizePt = 8.2,
         bold = true,
         color = '#0f172a',
         bgColor = null,
         align = 'left',
-        rotate90 = false,
       }) => {
-        const pxPerMm = 12; // ~300 DPI crisp vector-like clarity
+        const pxPerMm = 12;
         const cw = Math.max(8, Math.round(widthMm * pxPerMm));
         const ch = Math.max(8, Math.round(heightMm * pxPerMm));
         const canvas = document.createElement('canvas');
@@ -3087,103 +3180,116 @@ export default function ManualTenderDashboard({
         ctx.font = `${bold ? 'bold ' : ''}${pxFont}px "Nirmala UI", "Noto Sans Tamil", "Latha", Arial, sans-serif`;
         ctx.fillStyle = color;
         ctx.textBaseline = 'middle';
-        if (rotate90) {
-          ctx.save();
-          ctx.translate(cw / 2, ch / 2);
-          ctx.rotate(-Math.PI / 2);
-          ctx.textAlign = 'center';
-          ctx.fillText(String(text || ''), 0, 0, ch - 8);
-          ctx.restore();
-        } else {
-          ctx.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
-          const xPos = align === 'center' ? cw / 2 : align === 'right' ? cw - 4 : 4;
-          ctx.fillText(String(text || ''), xPos, ch / 2, cw - 8);
-        }
+        ctx.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
+        const xPos = align === 'center' ? cw / 2 : align === 'right' ? cw - 4 : 4;
+        ctx.fillText(String(text || ''), xPos, ch / 2, cw - 8);
         return canvas.toDataURL('image/png');
       };
 
       const drawOfficialPageHeader = (sectionLabel) => {
         // Navy Blue Hospital Banner
         doc.setFillColor(5, 46, 92);
-        doc.rect(marginX, 6, usableW, 9, 'F');
+        doc.rect(marginX, 5, usableW, 8.5, 'F');
         doc.setTextColor(255, 255, 255);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(11);
-        doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM - CUDDALORE DISTRICT', pageW / 2, 11.8, { align: 'center' });
+        doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM - CUDDALORE DISTRICT', pageW / 2, 10.6, { align: 'center' });
 
         // Comparative Statement Sub-Banner
         doc.setFillColor(252, 231, 243);
         doc.setDrawColor(157, 23, 77);
         doc.setLineWidth(0.25);
-        doc.rect(marginX, 15.5, usableW, 6.2, 'FD');
+        doc.rect(marginX, 14, usableW, 5.8, 'FD');
         doc.setTextColor(157, 23, 77);
-        doc.setFontSize(9.5);
-        doc.text(`COMPARATIVE STATEMENT  |  ${sectionLabel}`, pageW / 2, 19.8, { align: 'center' });
+        doc.setFontSize(9.2);
+        doc.text(`COMPARATIVE STATEMENT${sectionLabel ? `  |  ${sectionLabel}` : ''}`, pageW / 2, 18, { align: 'center' });
 
-        // Compact Metadata Strip (rendered via HiDPI Canvas so Tamil Ward/Ref names like "பொதுப்பிரிவு" render 100% crisply!)
+        // Metadata Strip (Period DD/MM/YYYY to DD/MM/YYYY)
         const fmtSlashPdf = (v) => String(v || '').trim().replace(/[-.]/g, '/');
         const refLine = `Ref: ${currentManualRecord.referenceNo || ''}  |  Ward: ${currentManualRecord.wardName || ''}  |  Period: ${fmtSlashPdf(currentManualRecord.periodFromDate)} to ${fmtSlashPdf(currentManualRecord.periodToDate)}`;
         const dateLine = `Call: ${currentManualRecord.quotationDate || ''}  |  Last: ${currentManualRecord.lastDateForReceipt || ''}  |  CS/Open: ${currentManualRecord.comparativeDate || ''}  |  Items: ${rows.length}  |  Companies: ${comps.length}`;
         if (hasNonAscii(refLine)) {
-          const refImg = renderCrispTextImage({ text: refLine, widthMm: usableW, heightMm: 4.5, fontSizePt: 8.2, bold: true, color: '#0f172a', align: 'left' });
-          doc.addImage(refImg, 'PNG', marginX, 22.4, usableW, 4.5);
+          const refImg = renderCrispTextImage({ text: refLine, widthMm: usableW, heightMm: 4.4, fontSizePt: 8.2, bold: true, color: '#0f172a', align: 'left' });
+          doc.addImage(refImg, 'PNG', marginX, 20.6, usableW, 4.4);
         } else {
           doc.setTextColor(15, 23, 42);
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(7.8);
-          doc.text(refLine, marginX, 25.2);
+          doc.setFontSize(8);
+          doc.text(refLine, marginX, 23.4);
         }
         doc.setTextColor(15, 23, 42);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.6);
-        doc.text(dateLine, marginX, 29.2);
+        doc.setFontSize(7.5);
+        doc.text(dateLine, marginX, 27.2);
       };
 
-      const renderVerticalHeaderTable = ({ sectionLabel, headers, bodyRows, colWidths, isFirstSection }) => {
+      // True Content-Based Dynamic Auto-Fit Width Calculator (Zero Fixed Widths!)
+      const computeDynamicWidths = ({ headers, bodyRows, minWidths, maxWidths, fontSizePt }) => {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(fontSizePt);
+        const padMm = 3.2;
+        const naturalWidths = headers.map((hdr, colIdx) => {
+          const hdrLines = String(hdr || '').split('\n');
+          let maxW = hdrLines.reduce((m, line) => Math.max(m, doc.getTextWidth(line) + padMm), 0);
+          for (let r = 0; r < bodyRows.length; r++) {
+            const val = String(bodyRows[r]?.[colIdx] ?? '');
+            const w = doc.getTextWidth(val) + padMm;
+            if (w > maxW) maxW = w;
+          }
+          const lo = minWidths[colIdx] ?? 10;
+          const hi = maxWidths[colIdx] ?? 75;
+          return Math.min(hi, Math.max(lo, maxW));
+        });
+
+        const totalNatural = naturalWidths.reduce((s, w) => s + w, 0);
+        if (totalNatural <= 0) return naturalWidths;
+
+        // Scale proportionally to fit usableW cleanly (no overflow, no empty gaps)
+        const scale = usableW / totalNatural;
+        const scaled = naturalWidths.map((w, idx) => {
+          const lo = minWidths[idx] ?? 9;
+          return Math.max(lo, Number((w * scale).toFixed(2)));
+        });
+        const diff = Number((usableW - scaled.reduce((s, w) => s + w, 0)).toFixed(2));
+        if (Math.abs(diff) > 0.05) {
+          // Absorb rounding difference into Item Name (index 1)
+          scaled[1] = Math.max(20, Number((scaled[1] + diff).toFixed(2)));
+        }
+        return scaled;
+      };
+
+      const renderDynamicAutoFitTable = ({ sectionLabel, headers, bodyRows, alignments, minWidths, maxWidths, isFirstSection }) => {
         if (!isFirstSection) {
           doc.addPage();
         }
-        const verticalHeaderHeight = 32; // Tall enough for 10 bold vertical chars
-        // Pre-render each 90° vertical header cell as a crisp HiDPI PNG (handles both English & Tamil cleanly with zero clipping!)
-        const headerImages = headers.map((hLabel, idx) =>
-          renderCrispTextImage({
-            text: trunc10(hLabel),
-            widthMm: Math.max(8, colWidths[idx] - 0.5),
-            heightMm: verticalHeaderHeight - 0.6,
-            fontSizePt: 9.5,
-            bold: true,
-            color: '#ffffff',
-            bgColor: '#052e5c',
-            rotate90: true,
-          })
-        );
+        const fontSizePt = headers.length >= 13 ? 7.2 : headers.length >= 10 ? 7.8 : 8.4;
+        const colWidths = computeDynamicWidths({ headers, bodyRows, minWidths, maxWidths, fontSizePt });
 
-        // Track original Tamil cell texts so we can draw them crisply via Canvas if any cell contains Tamil Unicode
         const bodyDisplayRows = bodyRows.map((r) => r.map((v) => (hasNonAscii(v) ? '' : v)));
+        const headDisplayRows = [headers.map((h) => (hasNonAscii(h) ? '' : h))];
 
         autoTable(doc, {
-          startY: 31.5,
-          margin: { left: marginX, right: marginX, top: 31.5, bottom: 10 },
-          head: [headers.map(() => '')],
+          startY: 29.5,
+          margin: { left: marginX, right: marginX, top: 29.5, bottom: 10 },
+          head: headDisplayRows,
           body: bodyDisplayRows,
           theme: 'grid',
           showHead: 'everyPage',
           styles: {
             font: 'helvetica',
             fontStyle: 'bold',
-            fontSize: 8.5,
+            fontSize: fontSizePt,
             textColor: [15, 23, 42],
-            halign: 'center',
             valign: 'middle',
-            cellPadding: { top: 1.4, right: 1.0, bottom: 1.4, left: 1.0 },
-            lineColor: [30, 41, 59],
-            lineWidth: 0.25,
+            cellPadding: { top: 1.5, right: 1.4, bottom: 1.5, left: 1.4 },
+            lineColor: [51, 65, 85],
+            lineWidth: 0.22,
             overflow: 'linebreak',
           },
           headStyles: {
             fillColor: [5, 46, 92],
             textColor: [255, 255, 255],
-            minCellHeight: verticalHeaderHeight,
+            fontSize: Math.max(6.8, fontSizePt - 0.2),
             halign: 'center',
             valign: 'middle',
             lineColor: [255, 255, 255],
@@ -3195,7 +3301,7 @@ export default function ManualTenderDashboard({
           columnStyles: colWidths.reduce((acc, w, idx) => {
             acc[idx] = {
               cellWidth: w,
-              halign: isFirstSection && idx === 1 ? 'left' : 'center',
+              halign: alignments[idx] || 'center',
               valign: 'middle',
             };
             return acc;
@@ -3205,9 +3311,19 @@ export default function ManualTenderDashboard({
           },
           didDrawCell: (data) => {
             if (data.section === 'head') {
-              const img = headerImages[data.column.index];
-              if (img) {
-                doc.addImage(img, 'PNG', data.cell.x + 0.25, data.cell.y + 0.3, data.cell.width - 0.5, data.cell.height - 0.6);
+              const origHdr = headers[data.column.index];
+              if (hasNonAscii(origHdr)) {
+                const img = renderCrispTextImage({
+                  text: String(origHdr).replace(/\n/g, ' '),
+                  widthMm: Math.max(6, data.cell.width - 1),
+                  heightMm: Math.max(4, data.cell.height - 0.8),
+                  fontSizePt: Math.max(6.8, fontSizePt - 0.2),
+                  bold: true,
+                  color: '#ffffff',
+                  bgColor: '#052e5c',
+                  align: 'center',
+                });
+                doc.addImage(img, 'PNG', data.cell.x + 0.5, data.cell.y + 0.4, data.cell.width - 1, data.cell.height - 0.8);
               }
             } else if (data.section === 'body') {
               const origVal = bodyRows[data.row.index]?.[data.column.index];
@@ -3216,10 +3332,10 @@ export default function ManualTenderDashboard({
                   text: String(origVal),
                   widthMm: Math.max(6, data.cell.width - 1),
                   heightMm: Math.max(4, data.cell.height - 0.8),
-                  fontSizePt: 8.2,
+                  fontSizePt,
                   bold: true,
                   color: '#0f172a',
-                  align: isFirstSection && data.column.index === 1 ? 'left' : 'center',
+                  align: alignments[data.column.index] || 'left',
                 });
                 doc.addImage(cellImg, 'PNG', data.cell.x + 0.5, data.cell.y + 0.4, data.cell.width - 1, data.cell.height - 0.8);
               }
@@ -3228,70 +3344,126 @@ export default function ManualTenderDashboard({
         });
       };
 
-      // PAGE GROUP 1: Full Item Details (Sl. No., Full Item Name, Per Unit, Req Qty, TNMSC Rate, Old Rate)
-      const p1Headers = ['Sl. No.', 'Item Name', 'Per Unit', 'Req. Qty', 'TNMSC Rate', 'Old Rate'];
-      const p1Widths = [12, 102, 20, 20, 22, 22]; // Sum = 198mm (100% full width, zero gap)
-      const p1Body = rows.map((r, idx) => [
-        String(idx + 1),
-        String(r.itemName || ''),
-        String(r.unit || 'No'),
-        String(r.requiredQty ?? 0),
-        Number(r.tnmscRate || 0).toFixed(2),
-        Number(r.oldRate || 0).toFixed(2),
-      ]);
-      renderVerticalHeaderTable({
-        sectionLabel: 'PART 1: FULL ITEM DETAILS',
-        headers: p1Headers,
-        bodyRows: p1Body,
-        colWidths: p1Widths,
-        isFirstSection: true,
-      });
-
-      // SUBSEQUENT PAGE GROUPS: Sl. No. + Item Name (First 10 Chars) + Companies (6 per page, full width, zero gaps) + L1 on final group
-      const COMPS_PER_PAGE = 6;
-      const totalCompChunks = Math.max(1, Math.ceil(comps.length / COMPS_PER_PAGE));
-      for (let chunkIdx = 0; chunkIdx < totalCompChunks; chunkIdx++) {
-        const chunkComps = comps.slice(chunkIdx * COMPS_PER_PAGE, (chunkIdx + 1) * COMPS_PER_PAGE);
-        const isLastChunk = chunkIdx === totalCompChunks - 1;
+      // If up to 8 companies in Landscape, render ALL columns in ONE unified Dynamic Auto-Fit table across pages!
+      // If > 8 companies, split companies into clean chunks of 7 per section while keeping Full Item Name & repeating headers.
+      const MAX_UNIFIED_COMPS = useLandscape ? 8 : 3;
+      if (comps.length <= MAX_UNIFIED_COMPS) {
         const headers = [
-          'Sl. No.',
+          'Sl.\nNo.',
           'Item Name',
-          ...chunkComps.map((c, i) => trunc10(c.name || `Comp ${chunkIdx * COMPS_PER_PAGE + i + 1}`)),
-          ...(isLastChunk ? ['Lowest L1', 'Selected'] : []),
+          'Unit',
+          'Req.\nQty.',
+          'TNMSC\nRate (₹)',
+          'Old\nRate (₹)',
+          ...comps.map((c, i) => `Company ${i + 1}\n${String(c.name || '').trim()}`),
+          'Lowest\nRate (₹)',
+          'Selected\nCompany',
         ];
-        const fixedLeftW = 11 + 33; // Sl.No (11mm) + Item Name 10 chars (33mm) = 44mm
-        const dynamicColsCount = headers.length - 2;
-        const eachDynW = dynamicColsCount > 0 ? Number(((usableW - fixedLeftW) / dynamicColsCount).toFixed(2)) : 30;
-        const colWidths = [11, 33, ...Array(dynamicColsCount).fill(eachDynW)];
+        const alignments = [
+          'center',
+          'left',
+          'center',
+          'center',
+          'right',
+          'right',
+          ...comps.map(() => 'right'),
+          'right',
+          'left',
+        ];
+        const minWidths = [9, 28, 10, 10, 15, 15, ...comps.map(() => 15), 16, 20];
+        const maxWidths = [13, 68, 15, 14, 24, 24, ...comps.map(() => 32), 26, 36];
 
         const bodyRows = rows.map((r, idx) => [
           String(idx + 1),
-          trunc10(r.itemName || ''),
-          ...chunkComps.map((c) => {
+          String(r.itemName || '').trim(),
+          String(r.unit || 'No'),
+          String(r.requiredQty ?? 0),
+          fmtAmtPdf(r.tnmscRate || 0),
+          fmtAmtPdf(r.oldRate || 0),
+          ...comps.map((c) => {
             const rawVal = currentManualRecord.ratesMap?.[c.id]?.[r.id];
-            const n = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : null;
-            return n !== null ? n.toFixed(2) : '-';
+            const n = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : 0;
+            return fmtAmtPdf(n);
           }),
-          ...(isLastChunk
-            ? [
-                r.lowestRate !== null && r.lowestRate > 0 ? Number(r.lowestRate).toFixed(2) : '-',
-                trunc10(r.lowestCompany || '-'),
-              ]
-            : []),
+          r.lowestRate !== null && Number(r.lowestRate) > 0 ? fmtAmtPdf(r.lowestRate) : '-',
+          String(r.selectedCompanyName || r.lowestCompany || '-').trim(),
         ]);
 
-        const startCompNum = chunkIdx * COMPS_PER_PAGE + 1;
-        const endCompNum = Math.min(comps.length, (chunkIdx + 1) * COMPS_PER_PAGE);
-        renderVerticalHeaderTable({
-          sectionLabel:
-            comps.length > 0
-              ? `PART ${chunkIdx + 2}: COMPANIES ${startCompNum} TO ${endCompNum}${isLastChunk ? ' & L1 RESULT' : ''}`
-              : 'PART 2: L1 RESULT',
+        renderDynamicAutoFitTable({
+          sectionLabel: `ALL ${rows.length} ITEMS & ${comps.length} COMPANIES`,
           headers,
           bodyRows,
-          colWidths,
-          isFirstSection: false,
+          alignments,
+          minWidths,
+          maxWidths,
+          isFirstSection: true,
         });
+      } else {
+        // Multi-section chunking for 9+ companies (still 100% Dynamic Auto-Fit & Full Item Name)
+        const CHUNK_SIZE = 7;
+        const totalChunks = Math.ceil(comps.length / CHUNK_SIZE);
+        for (let ci = 0; ci < totalChunks; ci++) {
+          const chunkComps = comps.slice(ci * CHUNK_SIZE, (ci + 1) * CHUNK_SIZE);
+          const isFirst = ci === 0;
+          const isLast = ci === totalChunks - 1;
+          const headers = [
+            'Sl.\nNo.',
+            'Item Name',
+            ...(isFirst ? ['Unit', 'Qty', 'TNMSC\nRate', 'Old\nRate'] : []),
+            ...chunkComps.map((c, i) => `Comp ${ci * CHUNK_SIZE + i + 1}\n${String(c.name || '').trim()}`),
+            ...(isLast ? ['Lowest\nRate', 'Selected\nCompany'] : []),
+          ];
+          const alignments = [
+            'center',
+            'left',
+            ...(isFirst ? ['center', 'center', 'right', 'right'] : []),
+            ...chunkComps.map(() => 'right'),
+            ...(isLast ? ['right', 'left'] : []),
+          ];
+          const minWidths = [
+            9,
+            28,
+            ...(isFirst ? [10, 10, 15, 15] : []),
+            ...chunkComps.map(() => 16),
+            ...(isLast ? [16, 22] : []),
+          ];
+          const maxWidths = [
+            13,
+            72,
+            ...(isFirst ? [15, 14, 24, 24] : []),
+            ...chunkComps.map(() => 34),
+            ...(isLast ? [26, 38] : []),
+          ];
+          const bodyRows = rows.map((r, idx) => [
+            String(idx + 1),
+            String(r.itemName || '').trim(),
+            ...(isFirst
+              ? [String(r.unit || 'No'), String(r.requiredQty ?? 0), fmtAmtPdf(r.tnmscRate || 0), fmtAmtPdf(r.oldRate || 0)]
+              : []),
+            ...chunkComps.map((c) => {
+              const rawVal = currentManualRecord.ratesMap?.[c.id]?.[r.id];
+              const n = rawVal !== undefined && rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : 0;
+              return fmtAmtPdf(n);
+            }),
+            ...(isLast
+              ? [
+                  r.lowestRate !== null && Number(r.lowestRate) > 0 ? fmtAmtPdf(r.lowestRate) : '-',
+                  String(r.selectedCompanyName || r.lowestCompany || '-').trim(),
+                ]
+              : []),
+          ]);
+          const startNum = ci * CHUNK_SIZE + 1;
+          const endNum = Math.min(comps.length, (ci + 1) * CHUNK_SIZE);
+          renderDynamicAutoFitTable({
+            sectionLabel: `PART ${ci + 1}: COMPANIES ${startNum} TO ${endNum}${isLast ? ' & L1 RESULT' : ''}`,
+            headers,
+            bodyRows,
+            alignments,
+            minWidths,
+            maxWidths,
+            isFirstSection: isFirst,
+          });
+        }
       }
 
       // Page numbers footer across all generated PDF pages
@@ -3301,18 +3473,18 @@ export default function ManualTenderDashboard({
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.5);
         doc.setTextColor(71, 85, 105);
-        doc.text(`Page ${p} of ${pageTotal}`, pageW - marginX, 293, { align: 'right' });
-        doc.text(`GH Virudhachalam - Comparative Statement (${currentManualRecord.referenceNo || ''})`, marginX, 293);
+        doc.text(`Page ${p} of ${pageTotal}`, pageW - marginX, pageH - 4.5, { align: 'right' });
+        doc.text(`GH Virudhachalam - Comparative Statement (${currentManualRecord.referenceNo || ''})`, marginX, pageH - 4.5);
       }
 
       const safeRef = String(currentManualRecord.referenceNo || 'Comparative_Statement')
         .replace(/[^a-zA-Z0-9_-]/g, '_')
         .slice(0, 45);
-      doc.save(`Comparative_Statement_Vertical_${safeRef}.pdf`);
-      showToast(`✓ Downloaded Vertical Header Comparative PDF (${pageTotal} pages, ${comps.length} Companies)!`);
+      doc.save(`Comparative_Statement_${safeRef}.pdf`);
+      showToast(`✓ Downloaded Dynamic Auto-Fit Comparative PDF (${pageTotal} pages, ${rows.length} Items, ${comps.length} Companies)!`);
     } catch (err) {
-      console.error('Comparative Vertical PDF error:', err);
-      showToast('⚠️ Comparative PDF பதிவிறக்கம் தோல்வியடைந்தது.');
+      console.error('Comparative PDF error:', err);
+      showToast(`⚠️ Comparative PDF பதிவிறக்கம் தோல்வியடைந்தது: ${err?.message || ''}`);
     }
   };
 
