@@ -1571,6 +1571,21 @@ export default function ManualTenderDashboard({
     const target = key === 'ArrowRight' ? rowInputs[curPos + 1] : rowInputs[curPos - 1];
     if (target) focusCell(target);
   };
+
+  // Live Synchronisation: Auto-scroll the highlighted Comparative Statement Table row into view when Mini Screen active item changes
+  useEffect(() => {
+    if (!qeSelectedItemId || !compTableScrollRef.current) return;
+    const tr = compTableScrollRef.current.querySelector(`tr[data-cs-tr-id="${CSS.escape ? CSS.escape(String(qeSelectedItemId)) : String(qeSelectedItemId)}"]`);
+    if (tr) {
+      try {
+        tr.scrollIntoView({
+          behavior: 'smooth',
+          block: qeMiniScreenOpen ? 'end' : 'nearest',
+          inline: 'nearest',
+        });
+      } catch {}
+    }
+  }, [qeSelectedItemId, qeMiniScreenOpen]);
   const [qeSearchMode, setQeSearchMode] = useState('ITEM_NAME'); // 'ITEM_NAME' | 'SERIAL_NO' | 'AUTO_FILL'
   const [qeRateType, setQeRateType] = useState('COMPANY'); // 'COMPANY' | 'TNMSC' | 'OLD'
   const [qeAutoStartSl, setQeAutoStartSl] = useState('1');
@@ -6831,34 +6846,24 @@ export default function ManualTenderDashboard({
                       </tr>
                     </thead>
                     <tbody>
-                      <tr style={{ backgroundColor: '#ffffff', fontSize: '0.96rem', fontWeight: '800', color: '#0f172a' }}>
-                        <td style={{ padding: '0.52rem 0.4rem', textAlign: 'center', borderRight: '1px solid #cbd5e1', fontSize: '1.05rem', fontWeight: '900' }}>
+                      <tr style={{ backgroundColor: '#ffff00', fontSize: '0.98rem', fontWeight: '900', color: '#0f172a' }}>
+                        <td style={{ padding: '0.52rem 0.4rem', textAlign: 'center', borderRight: '1px solid #eab308', fontSize: '1.12rem', fontWeight: '900', color: '#dc2626' }}>
                           {activeSlNo}
                         </td>
-                        <td style={{ padding: '0.45rem 0.75rem', borderRight: '1px solid #cbd5e1' }}>
-                          <div style={{ padding: '0.35rem 0.65rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#f8fafc', fontWeight: '900' }}>
-                            {qeSelectedItemObj?.itemName || '—'}
-                          </div>
+                        <td style={{ padding: '0.45rem 0.75rem', borderRight: '1px solid #eab308', color: '#0f172a', fontWeight: '900' }}>
+                          {qeSelectedItemObj?.itemName || '—'}
                         </td>
-                        <td style={{ padding: '0.45rem 0.45rem', textAlign: 'center', borderRight: '1px solid #cbd5e1' }}>
-                          <div style={{ padding: '0.35rem 0.4rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#ffffff' }}>
-                            {qeSelectedItemObj?.unit || 'Nos'}
-                          </div>
+                        <td style={{ padding: '0.45rem 0.45rem', textAlign: 'center', borderRight: '1px solid #eab308', fontWeight: '900' }}>
+                          {qeSelectedItemObj?.unit || 'Nos'}
                         </td>
-                        <td style={{ padding: '0.45rem 0.45rem', textAlign: 'center', borderRight: '1px solid #cbd5e1' }}>
-                          <div style={{ padding: '0.35rem 0.4rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#ffffff' }}>
-                            {qeSelectedItemObj?.requiredQty ?? 1}
-                          </div>
+                        <td style={{ padding: '0.45rem 0.45rem', textAlign: 'center', borderRight: '1px solid #eab308', fontWeight: '900' }}>
+                          {qeSelectedItemObj?.requiredQty ?? 1}
                         </td>
-                        <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right', borderRight: '1px solid #cbd5e1' }}>
-                          <div style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#e2e8f0', color: '#0f172a' }}>
-                            {Number(qeSelectedItemObj?.tnmscRate || 0).toFixed(2)}
-                          </div>
+                        <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right', borderRight: '1px solid #eab308', fontWeight: '900' }}>
+                          {Number(qeSelectedItemObj?.tnmscRate || 0).toFixed(2)}
                         </td>
-                        <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right' }}>
-                          <div style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', backgroundColor: '#e2e8f0', color: '#0f172a' }}>
-                            {Number(qeSelectedItemObj?.oldRate || 0).toFixed(2)}
-                          </div>
+                        <td style={{ padding: '0.45rem 0.55rem', textAlign: 'right', fontWeight: '900' }}>
+                          {Number(qeSelectedItemObj?.oldRate || 0).toFixed(2)}
                         </td>
                       </tr>
                     </tbody>
@@ -7425,13 +7430,21 @@ export default function ManualTenderDashboard({
                 return (
                   <tr
                     key={row.id}
+                    data-cs-tr-id={row.id}
                     onClick={() => {
-                      if (!refProp) setQeSelectedItemId(row.id);
+                      if (!refProp) {
+                        if (qeMiniScreenOpen) {
+                          qeSelectItemRow(row, idx);
+                        } else {
+                          setQeSelectedItemId(row.id);
+                        }
+                      }
                     }}
                     style={{
                       backgroundColor: isActiveHighlightRow ? '#ffff00' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
                       color: isActiveHighlightRow ? '#dc2626' : '#0f172a',
                       cursor: refProp ? 'default' : 'pointer',
+                      transition: 'background-color 0.15s ease',
                     }}
                   >
                     {/* Sl. No. & Item Name */}
