@@ -1572,21 +1572,6 @@ export default function ManualTenderDashboard({
     const target = key === 'ArrowRight' ? rowInputs[curPos + 1] : rowInputs[curPos - 1];
     if (target) focusCell(target);
   };
-
-  // Live Synchronisation: Auto-scroll the highlighted Comparative Statement Table row into view when Mini Screen active item changes
-  useEffect(() => {
-    if (!qeSelectedItemId || !compTableScrollRef.current) return;
-    const tr = compTableScrollRef.current.querySelector(`tr[data-cs-tr-id="${CSS.escape ? CSS.escape(String(qeSelectedItemId)) : String(qeSelectedItemId)}"]`);
-    if (tr) {
-      try {
-        tr.scrollIntoView({
-          behavior: 'smooth',
-          block: qeMiniScreenOpen ? 'end' : 'nearest',
-          inline: 'nearest',
-        });
-      } catch {}
-    }
-  }, [qeSelectedItemId, qeMiniScreenOpen]);
   const [qeSearchMode, setQeSearchMode] = useState('ITEM_NAME'); // 'ITEM_NAME' | 'SERIAL_NO' | 'AUTO_FILL'
   const [qeRateType, setQeRateType] = useState('COMPANY'); // 'COMPANY' | 'TNMSC' | 'OLD'
   const [qeAutoStartSl, setQeAutoStartSl] = useState('1');
@@ -1619,6 +1604,21 @@ export default function ManualTenderDashboard({
   const [qeItemSearch, setQeItemSearch] = useState('');
   const [qeSerialInput, setQeSerialInput] = useState('');
   const [qeSelectedItemId, setQeSelectedItemId] = useState('');
+
+  // Live Synchronisation: Auto-scroll the highlighted Comparative Statement Table row into view when Mini Screen active item changes
+  useEffect(() => {
+    if (!qeSelectedItemId || !compTableScrollRef.current) return;
+    const tr = compTableScrollRef.current.querySelector(`tr[data-cs-tr-id="${CSS.escape ? CSS.escape(String(qeSelectedItemId)) : String(qeSelectedItemId)}"]`);
+    if (tr) {
+      try {
+        tr.scrollIntoView({
+          behavior: 'smooth',
+          block: qeMiniScreenOpen ? 'end' : 'nearest',
+          inline: 'nearest',
+        });
+      } catch {}
+    }
+  }, [qeSelectedItemId, qeMiniScreenOpen]);
   const [qeAmount, setQeAmount] = useState('');
   const [qeDropdownOpen, setQeDropdownOpen] = useState(false);
   const [qeSuccessBanner, setQeSuccessBanner] = useState(null); // { text, elapsed }
