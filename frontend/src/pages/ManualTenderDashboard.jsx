@@ -2873,7 +2873,8 @@ export default function ManualTenderDashboard({
       } else {
         comps.forEach((c, idx) => {
           const cell = ws.getCell(10, firstCompCol + idx);
-          const headerTxt = `Company ${idx + 1}\n${c.name || ''}`;
+          const comp7 = String(c.name || '').trim().slice(0, 7);
+          const headerTxt = `Company ${idx + 1}\n${comp7}`;
           cell.value = headerTxt;
           trackLen(firstCompCol + idx, headerTxt);
           cell.font = { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } };
@@ -3090,7 +3091,7 @@ export default function ManualTenderDashboard({
             'Required Qty.',
             'TNMSC Rate (₹)',
             'Old Rate (₹)',
-            ...comps.map((c, i) => c.name || `Company ${i + 1}`),
+            ...comps.map((c, i) => `Company ${i + 1}\n${String(c.name || '').trim().slice(0, 7)}`),
             'Lowest Rate (₹)',
             'Selected Company',
           ],
@@ -3355,7 +3356,7 @@ export default function ManualTenderDashboard({
           'Req.\nQty.',
           'TNMSC\nRate (₹)',
           'Old\nRate (₹)',
-          ...comps.map((c, i) => `Company ${i + 1}\n${String(c.name || '').trim()}`),
+          ...comps.map((c, i) => `Company ${i + 1}\n${String(c.name || '').trim().slice(0, 7)}`),
           'Lowest\nRate (₹)',
           'Selected\nCompany',
         ];
@@ -3410,7 +3411,7 @@ export default function ManualTenderDashboard({
             'Sl.\nNo.',
             'Item Name',
             ...(isFirst ? ['Unit', 'Qty', 'TNMSC\nRate', 'Old\nRate'] : []),
-            ...chunkComps.map((c, i) => `Comp ${ci * CHUNK_SIZE + i + 1}\n${String(c.name || '').trim()}`),
+            ...chunkComps.map((c, i) => `Company ${ci * CHUNK_SIZE + i + 1}\n${String(c.name || '').trim().slice(0, 7)}`),
             ...(isLast ? ['Lowest\nRate', 'Selected\nCompany'] : []),
           ];
           const alignments = [
