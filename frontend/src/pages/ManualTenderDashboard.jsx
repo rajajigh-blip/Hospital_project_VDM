@@ -1532,6 +1532,45 @@ export default function ManualTenderDashboard({
   const [isComparativeFullScreen, setIsComparativeFullScreen] = useState(false);
   const [qeMiniScreenOpen, setQeMiniScreenOpen] = useState(false);
   const [viewFullItemNameModal, setViewFullItemNameModal] = useState(null);
+  const [csFocusedCell, setCsFocusedCell] = useState(null); // { rowIdx, colIdx }
+  const handleCsTableKeyDown = (e, rowIdx, colIdx) => {
+    const key = e.key;
+    if (key !== 'Enter' && key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'ArrowLeft' && key !== 'ArrowRight') {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const container = compTableScrollRef.current;
+    if (!container) return;
+
+    const focusCell = (el) => {
+      if (!el) return;
+      el.focus();
+      try {
+        if (typeof el.select === 'function') el.select();
+      } catch {}
+      try {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } catch {}
+    };
+
+    if (key === 'Enter' || key === 'ArrowDown') {
+      const next = container.querySelector(`input[data-cs-row="${rowIdx + 1}"][data-cs-col="${colIdx}"]`);
+      if (next) focusCell(next);
+      return;
+    }
+    if (key === 'ArrowUp') {
+      const prev = container.querySelector(`input[data-cs-row="${rowIdx - 1}"][data-cs-col="${colIdx}"]`);
+      if (prev) focusCell(prev);
+      return;
+    }
+    const rowInputs = Array.from(container.querySelectorAll(`input[data-cs-row="${rowIdx}"][data-cs-col]`))
+      .sort((a, b) => Number(a.getAttribute('data-cs-col')) - Number(b.getAttribute('data-cs-col')));
+    const curPos = rowInputs.findIndex((el) => Number(el.getAttribute('data-cs-col')) === colIdx);
+    if (curPos < 0) return;
+    const target = key === 'ArrowRight' ? rowInputs[curPos + 1] : rowInputs[curPos - 1];
+    if (target) focusCell(target);
+  };
   const [qeSearchMode, setQeSearchMode] = useState('ITEM_NAME'); // 'ITEM_NAME' | 'SERIAL_NO' | 'AUTO_FILL'
   const [qeRateType, setQeRateType] = useState('COMPANY'); // 'COMPANY' | 'TNMSC' | 'OLD'
   const [qeAutoStartSl, setQeAutoStartSl] = useState('1');
@@ -7474,7 +7513,15 @@ export default function ManualTenderDashboard({
                         <input
                           type="text"
                           list="comparative-unit-options"
+                          data-cs-row={idx}
+                          data-cs-col={0}
                           value={row.unit ?? 'No'}
+                          onFocus={() => {
+                            setCsFocusedCell({ rowIdx: idx, colIdx: 0 });
+                            setQeSelectedItemId(row.id);
+                          }}
+                          onBlur={() => setCsFocusedCell((prev) => (prev?.rowIdx === idx && prev?.colIdx === 0 ? null : prev))}
+                          onKeyDown={(e) => handleCsTableKeyDown(e, idx, 0)}
                           onChange={(e) =>
                             handleComparativeItemFieldChange(row.id, 'unit', e.target.value)
                           }
@@ -7483,8 +7530,10 @@ export default function ManualTenderDashboard({
                             width: '100%',
                             padding: '5px 4px',
                             borderRadius: '4px',
-                            border: '1px solid #94a3b8',
-                            backgroundColor: '#ffffff',
+                            border: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 0 ? '2.5px solid #2563eb' : '1px solid #94a3b8',
+                            boxShadow: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 0 ? '0 0 0 3px rgba(37, 99, 235, 0.35)' : 'none',
+                            outline: 'none',
+                            backgroundColor: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 0 ? '#eff6ff' : '#ffffff',
                             fontWeight: '800',
                             color: '#0f172a',
                             textAlign: 'center',
@@ -7511,7 +7560,15 @@ export default function ManualTenderDashboard({
                           type="number"
                           min="0"
                           step="1"
+                          data-cs-row={idx}
+                          data-cs-col={1}
                           value={row.requiredQty ?? ''}
+                          onFocus={() => {
+                            setCsFocusedCell({ rowIdx: idx, colIdx: 1 });
+                            setQeSelectedItemId(row.id);
+                          }}
+                          onBlur={() => setCsFocusedCell((prev) => (prev?.rowIdx === idx && prev?.colIdx === 1 ? null : prev))}
+                          onKeyDown={(e) => handleCsTableKeyDown(e, idx, 1)}
                           onChange={(e) =>
                             handleComparativeItemFieldChange(row.id, 'requiredQty', e.target.value)
                           }
@@ -7520,8 +7577,10 @@ export default function ManualTenderDashboard({
                             width: '100%',
                             padding: '5px 5px',
                             borderRadius: '4px',
-                            border: '1px solid #94a3b8',
-                            backgroundColor: '#ffffff',
+                            border: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 1 ? '2.5px solid #2563eb' : '1px solid #94a3b8',
+                            boxShadow: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 1 ? '0 0 0 3px rgba(37, 99, 235, 0.35)' : 'none',
+                            outline: 'none',
+                            backgroundColor: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 1 ? '#eff6ff' : '#ffffff',
                             fontWeight: '900',
                             color: '#0f172a',
                             textAlign: 'center',
@@ -7551,12 +7610,20 @@ export default function ManualTenderDashboard({
                           type="number"
                           step="0.01"
                           min="0"
+                          data-cs-row={idx}
+                          data-cs-col={2}
                           placeholder="0.00"
                           value={
                             row.tnmscRate === 0 || row.tnmscRate === '0'
                               ? ''
                               : (row.tnmscRate ?? '')
                           }
+                          onFocus={() => {
+                            setCsFocusedCell({ rowIdx: idx, colIdx: 2 });
+                            setQeSelectedItemId(row.id);
+                          }}
+                          onBlur={() => setCsFocusedCell((prev) => (prev?.rowIdx === idx && prev?.colIdx === 2 ? null : prev))}
+                          onKeyDown={(e) => handleCsTableKeyDown(e, idx, 2)}
                           onChange={(e) =>
                             handleComparativeItemFieldChange(row.id, 'tnmscRate', e.target.value)
                           }
@@ -7564,8 +7631,10 @@ export default function ManualTenderDashboard({
                             width: '100%',
                             padding: '5px 6px',
                             borderRadius: '4px',
-                            border: '1px solid #a855f7',
-                            backgroundColor: '#ffffff',
+                            border: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 2 ? '2.5px solid #2563eb' : '1px solid #a855f7',
+                            boxShadow: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 2 ? '0 0 0 3px rgba(37, 99, 235, 0.35)' : 'none',
+                            outline: 'none',
+                            backgroundColor: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 2 ? '#eff6ff' : '#ffffff',
                             fontWeight: '800',
                             color: '#0f172a',
                             textAlign: 'right',
@@ -7600,12 +7669,20 @@ export default function ManualTenderDashboard({
                           type="number"
                           step="0.01"
                           min="0"
+                          data-cs-row={idx}
+                          data-cs-col={3}
                           placeholder="0.00"
                           value={
                             row.oldRate === 0 || row.oldRate === '0'
                               ? ''
                               : (row.oldRate ?? '')
                           }
+                          onFocus={() => {
+                            setCsFocusedCell({ rowIdx: idx, colIdx: 3 });
+                            setQeSelectedItemId(row.id);
+                          }}
+                          onBlur={() => setCsFocusedCell((prev) => (prev?.rowIdx === idx && prev?.colIdx === 3 ? null : prev))}
+                          onKeyDown={(e) => handleCsTableKeyDown(e, idx, 3)}
                           onChange={(e) =>
                             handleComparativeItemFieldChange(row.id, 'oldRate', e.target.value)
                           }
@@ -7613,8 +7690,10 @@ export default function ManualTenderDashboard({
                             width: '100%',
                             padding: '5px 6px',
                             borderRadius: '4px',
-                            border: '1px solid #d97706',
-                            backgroundColor: '#ffffff',
+                            border: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 3 ? '2.5px solid #2563eb' : '1px solid #d97706',
+                            boxShadow: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 3 ? '0 0 0 3px rgba(37, 99, 235, 0.35)' : 'none',
+                            outline: 'none',
+                            backgroundColor: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 3 ? '#eff6ff' : '#ffffff',
                             fontWeight: '800',
                             color: '#0f172a',
                             textAlign: 'right',
@@ -7643,15 +7722,25 @@ export default function ManualTenderDashboard({
                             type="number"
                             step="0.01"
                             min="0"
+                            data-cs-row={idx}
+                            data-cs-col={4}
                             placeholder="0.00"
                             value={currentManualRecord.ratesMap?.['COMP-001']?.[row.id] ?? ''}
+                            onFocus={() => {
+                              setCsFocusedCell({ rowIdx: idx, colIdx: 4 });
+                              setQeSelectedItemId(row.id);
+                            }}
+                            onBlur={() => setCsFocusedCell((prev) => (prev?.rowIdx === idx && prev?.colIdx === 4 ? null : prev))}
+                            onKeyDown={(e) => handleCsTableKeyDown(e, idx, 4)}
                             onChange={(e) => handleRateChange('COMP-001', row.id, e.target.value)}
                             style={{
                               width: '100%',
                               padding: '5px 6px',
                               borderRadius: '4px',
-                              border: '1px solid #94a3b8',
-                              backgroundColor: '#ffffff',
+                              border: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 4 ? '2.5px solid #2563eb' : '1px solid #94a3b8',
+                              boxShadow: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 4 ? '0 0 0 3px rgba(37, 99, 235, 0.35)' : 'none',
+                              outline: 'none',
+                              backgroundColor: csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === 4 ? '#eff6ff' : '#ffffff',
                               fontWeight: '700',
                               color: '#0f172a',
                               textAlign: 'right',
@@ -7662,7 +7751,9 @@ export default function ManualTenderDashboard({
                         )}
                       </td>
                     ) : (
-                      (currentManualRecord.companies || []).map((comp) => {
+                      (currentManualRecord.companies || []).map((comp, compIdx) => {
+                        const colIdx = 4 + compIdx;
+                        const isCellFocused = csFocusedCell?.rowIdx === idx && csFocusedCell?.colIdx === colIdx;
                         const val = row.companyRates[comp.id];
                         const numVal = val !== '' && val !== undefined ? Number(val) : NaN;
                         const isL1Cell =
@@ -7703,17 +7794,27 @@ export default function ManualTenderDashboard({
                                 type="number"
                                 step="0.01"
                                 min="0"
+                                data-cs-row={idx}
+                                data-cs-col={colIdx}
                                 placeholder="0.00"
                                 value={val}
+                                onFocus={() => {
+                                  setCsFocusedCell({ rowIdx: idx, colIdx });
+                                  setQeSelectedItemId(row.id);
+                                }}
+                                onBlur={() => setCsFocusedCell((prev) => (prev?.rowIdx === idx && prev?.colIdx === colIdx ? null : prev))}
+                                onKeyDown={(e) => handleCsTableKeyDown(e, idx, colIdx)}
                                 onChange={(e) => handleRateChange(comp.id, row.id, e.target.value)}
                                 style={{
                                   width: '100%',
                                   padding: '5px 6px',
                                   borderRadius: '4px',
-                                  border: isL1Cell ? '2px solid #16a34a' : isActiveHighlightRow ? '1px solid #eab308' : '1px solid #94a3b8',
-                                  backgroundColor: isL1Cell ? '#dcfce7' : isActiveHighlightRow ? '#ffff00' : '#ffffff',
-                                  fontWeight: isL1Cell || isActiveHighlightRow ? '900' : '700',
-                                  color: isActiveHighlightRow && !isL1Cell ? '#dc2626' : '#0f172a',
+                                  border: isCellFocused ? '2.5px solid #2563eb' : isL1Cell ? '2px solid #16a34a' : isActiveHighlightRow ? '1px solid #eab308' : '1px solid #94a3b8',
+                                  boxShadow: isCellFocused ? '0 0 0 3px rgba(37, 99, 235, 0.38)' : 'none',
+                                  outline: 'none',
+                                  backgroundColor: isCellFocused ? '#eff6ff' : isL1Cell ? '#dcfce7' : isActiveHighlightRow ? '#ffff00' : '#ffffff',
+                                  fontWeight: isCellFocused || isL1Cell || isActiveHighlightRow ? '900' : '700',
+                                  color: isCellFocused ? '#1d4ed8' : isActiveHighlightRow && !isL1Cell ? '#dc2626' : '#0f172a',
                                   textAlign: 'right',
                                   fontSize: '0.84rem',
                                   boxSizing: 'border-box',
@@ -11103,7 +11204,15 @@ export default function ManualTenderDashboard({
                   gap: '0.85rem',
                 }}
               >
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+                <div
+                  onKeyDown={(e) => {
+                    if (['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
+                  }}
+                  style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}
+                >
                   {(() => {
                     const isSecondSaveDisabled =
                       currentManualRecord.isLocked ||
@@ -11113,6 +11222,7 @@ export default function ManualTenderDashboard({
                     return (
                       <button
                         type="button"
+                        tabIndex={-1}
                         disabled={isSecondSaveDisabled}
                         onClick={handleSaveBottomSectionToSql}
                         title={
@@ -11183,6 +11293,7 @@ export default function ManualTenderDashboard({
 
                   <button
                     type="button"
+                    tabIndex={-1}
                     disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
                     onClick={handleSaveAndProceed}
                     style={{
@@ -11229,6 +11340,7 @@ export default function ManualTenderDashboard({
 
                   <button
                     type="button"
+                    tabIndex={-1}
                     onClick={handleFinalApproveAndSyncMaster}
                     style={{
                       backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
@@ -11253,6 +11365,7 @@ export default function ManualTenderDashboard({
 
                   <button
                     type="button"
+                    tabIndex={-1}
                     onClick={() => setActiveManualWindow('APPROVED_RATE_LIST')}
                     style={{
                       backgroundColor: '#0b3558',
@@ -11270,6 +11383,7 @@ export default function ManualTenderDashboard({
 
                   <button
                     type="button"
+                    tabIndex={-1}
                     disabled={currentManualRecord.isClearedState}
                     onClick={handleOpenCancelAllModal}
                     title="Cancel All items under the selected Quotation Reference Number and remove its table permanently"
