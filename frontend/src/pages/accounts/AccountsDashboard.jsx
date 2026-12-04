@@ -66,7 +66,7 @@ const AccountsDashboard = ({ initialTab = 'Cash Book' }) => {
     return initialTab || 'Cash Book';
   });
   const [isAccountsOpen, setIsAccountsOpen] = useState(true);
-  const [isReportsOpen, setIsReportsOpen] = useState(false);
+  const [isReportsOpen, setIsReportsOpen] = useState(true);
 
   useEffect(() => {
     try {

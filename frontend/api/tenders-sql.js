@@ -5911,6 +5911,224 @@ export default async function handler(req, res) {
       return res.status(405).json({ error: 'Method not allowed' });
     }
 
+    // ---------------------------------------------------------
+    // 14. ACCOUNTS — BANK STATEMENT LETTER (DB MASTER PERSISTENCE)
+    // ---------------------------------------------------------
+    if (route === 'bank-statement-letters' || req.query.route === 'bank-statement-letters') {
+      await safeExec(
+        db,
+        `CREATE TABLE IF NOT EXISTS db_master_bank_statement_letters (
+          id BIGSERIAL PRIMARY KEY,
+          letter_no VARCHAR(120) DEFAULT '',
+          sender_address TEXT NOT NULL,
+          recipient_address TEXT NOT NULL,
+          letter_date VARCHAR(32) NOT NULL,
+          period_from VARCHAR(32) NOT NULL,
+          period_to VARCHAR(32) NOT NULL,
+          bank_accounts_json TEXT NOT NULL DEFAULT '[]',
+          email_id VARCHAR(255) NOT NULL DEFAULT '',
+          bank_email VARCHAR(255) DEFAULT '',
+          email_sent_status VARCHAR(64) DEFAULT 'Pending',
+          email_sent_at VARCHAR(64) DEFAULT '',
+          source_module VARCHAR(64) DEFAULT 'ACCOUNTS_BANK_STATEMENT_LETTER',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );`
+      );
+      await safeExec(
+        db,
+        `CREATE TABLE IF NOT EXISTS db_master_bank_accounts (
+          id BIGSERIAL PRIMARY KEY,
+          account_name VARCHAR(255) NOT NULL,
+          account_number VARCHAR(120) NOT NULL UNIQUE,
+          is_active BOOLEAN DEFAULT TRUE,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );`
+      );
+
+      if (req.method === 'GET') {
+        const [lettersRes, accountsRes] = await Promise.all([
+          db.query(`SELECT * FROM db_master_bank_statement_letters ORDER BY id DESC`),
+          db.query(`SELECT * FROM db_master_bank_accounts WHERE is_active = TRUE ORDER BY id ASC`),
+        ]);
+        const letters = (lettersRes.rows || []).map((r) => {
+          let accounts = [];
+          try {
+            const parsed = JSON.parse(r.bank_accounts_json || '[]');
+            if (Array.isArray(parsed)) accounts = parsed;
+          } catch {}
+          return {
+            id: Number(r.id),
+            letterNo: r.letter_no || '',
+            senderAddress: r.sender_address || '',
+            recipientAddress: r.recipient_address || '',
+            letterDate: r.letter_date || '',
+            periodFrom: r.period_from || '',
+            periodTo: r.period_to || '',
+            bankAccounts: accounts,
+            emailId: r.email_id || '',
+            bankEmail: r.bank_email || '',
+            emailSentStatus: r.email_sent_status || 'Pending',
+            emailSentAt: r.email_sent_at || '',
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+          };
+        });
+        const masterAccounts = (accountsRes.rows || []).map((a) => ({
+          id: Number(a.id),
+          accountName: a.account_name,
+          accountNumber: a.account_number,
+        }));
+        return res.status(200).json({ success: true, letters, masterAccounts });
+      }
+
+      if (req.method === 'POST') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const senderAddress = String(body.senderAddress || '').trim();
+        const recipientAddress = String(body.recipientAddress || '').trim();
+        const letterDate = String(body.letterDate || '').trim();
+        const periodFrom = String(body.periodFrom || '').trim();
+        const periodTo = String(body.periodTo || '').trim();
+        const emailId = String(body.emailId || '').trim();
+        const bankEmail = String(body.bankEmail || '').trim();
+        const bankAccounts = Array.isArray(body.bankAccounts)
+          ? body.bankAccounts
+              .map((a) => ({
+                accountName: String(a?.accountName || '').trim(),
+                accountNumber: String(a?.accountNumber || '').trim(),
+              }))
+              .filter((a) => a.accountName || a.accountNumber)
+          : [];
+
+        if (!senderAddress || !recipientAddress || !letterDate || !periodFrom || !periodTo) {
+          return res.status(400).json({
+            success: false,
+            error: 'Sender, Recipient, Date, and Statement Period are required.',
+          });
+        }
+        if (bankAccounts.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'At least one Bank Account entry is required.',
+          });
+        }
+
+        const countRes = await db.query(`SELECT COUNT(*)::int AS cnt FROM db_master_bank_statement_letters`);
+        const nextNum = Number(countRes.rows[0]?.cnt || 0) + 1;
+        const year = new Date().getFullYear();
+        const letterNo = String(body.letterNo || '').trim() || `BSL/${year}/${String(nextNum).padStart(4, '0')}`;
+        const emailSentStatus = String(body.emailSentStatus || 'Saved').trim();
+        const emailSentAt = String(body.emailSentAt || '').trim();
+
+        const ins = await db.query(
+          `INSERT INTO db_master_bank_statement_letters
+            (letter_no, sender_address, recipient_address, letter_date, period_from, period_to, bank_accounts_json, email_id, bank_email, email_sent_status, email_sent_at, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),NOW())
+           RETURNING *`,
+          [
+            letterNo,
+            senderAddress,
+            recipientAddress,
+            letterDate,
+            periodFrom,
+            periodTo,
+            JSON.stringify(bankAccounts),
+            emailId,
+            bankEmail,
+            emailSentStatus,
+            emailSentAt,
+          ]
+        );
+
+        // Also upsert each Bank Account into DB Master bank accounts table
+        for (const acc of bankAccounts) {
+          if (acc.accountName && acc.accountNumber) {
+            await safeExec(
+              db,
+              `INSERT INTO db_master_bank_accounts (account_name, account_number, is_active, updated_at)
+               VALUES ($1, $2, TRUE, NOW())
+               ON CONFLICT (account_number) DO UPDATE SET account_name = EXCLUDED.account_name, is_active = TRUE, updated_at = NOW()`,
+              [acc.accountName, acc.accountNumber]
+            );
+          }
+        }
+
+        const r = ins.rows[0];
+        return res.status(200).json({
+          success: true,
+          letter: {
+            id: Number(r.id),
+            letterNo: r.letter_no,
+            senderAddress: r.sender_address,
+            recipientAddress: r.recipient_address,
+            letterDate: r.letter_date,
+            periodFrom: r.period_from,
+            periodTo: r.period_to,
+            bankAccounts,
+            emailId: r.email_id,
+            bankEmail: r.bank_email,
+            emailSentStatus: r.email_sent_status,
+            emailSentAt: r.email_sent_at,
+            createdAt: r.created_at,
+          },
+        });
+      }
+
+      if (req.method === 'PUT') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const id = Number(body.id || req.query.id);
+        if (!id) return res.status(400).json({ success: false, error: 'Record ID is required.' });
+        const bankAccounts = Array.isArray(body.bankAccounts)
+          ? body.bankAccounts
+              .map((a) => ({
+                accountName: String(a?.accountName || '').trim(),
+                accountNumber: String(a?.accountNumber || '').trim(),
+              }))
+              .filter((a) => a.accountName || a.accountNumber)
+          : null;
+
+        const upd = await db.query(
+          `UPDATE db_master_bank_statement_letters
+           SET sender_address = COALESCE(NULLIF($2, ''), sender_address),
+               recipient_address = COALESCE(NULLIF($3, ''), recipient_address),
+               letter_date = COALESCE(NULLIF($4, ''), letter_date),
+               period_from = COALESCE(NULLIF($5, ''), period_from),
+               period_to = COALESCE(NULLIF($6, ''), period_to),
+               bank_accounts_json = COALESCE($7, bank_accounts_json),
+               email_id = COALESCE(NULLIF($8, ''), email_id),
+               bank_email = COALESCE($9, bank_email),
+               email_sent_status = COALESCE(NULLIF($10, ''), email_sent_status),
+               email_sent_at = COALESCE(NULLIF($11, ''), email_sent_at),
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [
+            id,
+            String(body.senderAddress || '').trim(),
+            String(body.recipientAddress || '').trim(),
+            String(body.letterDate || '').trim(),
+            String(body.periodFrom || '').trim(),
+            String(body.periodTo || '').trim(),
+            bankAccounts ? JSON.stringify(bankAccounts) : null,
+            String(body.emailId || '').trim(),
+            body.bankEmail !== undefined ? String(body.bankEmail || '').trim() : null,
+            String(body.emailSentStatus || '').trim(),
+            String(body.emailSentAt || '').trim(),
+          ]
+        );
+        return res.status(200).json({ success: true, letter: upd.rows[0] || null });
+      }
+
+      if (req.method === 'DELETE') {
+        const id = Number(req.query.id || (req.body && req.body.id));
+        if (!id) return res.status(400).json({ success: false, error: 'Record ID is required.' });
+        await db.query(`DELETE FROM db_master_bank_statement_letters WHERE id = $1`, [id]);
+        return res.status(200).json({ success: true, deletedId: id });
+      }
+
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
+
     return res.status(404).json({ error: `Unknown route: ${route}` });
   } catch (err) {
     console.error('tenders-sql error:', err);

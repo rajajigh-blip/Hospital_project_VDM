@@ -1,721 +1,945 @@
-import React, { useState } from 'react';
-import { 
-  FileText, 
-  Printer, 
-  Download, 
-  Copy, 
-  Check, 
-  Sliders, 
-  Landmark, 
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  FileText,
+  Printer,
+  Download,
+  Save,
+  Mail,
+  Plus,
+  Trash2,
+  Eye,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  Landmark,
+  Database,
+  RefreshCw,
+  Send,
   Calendar,
-  Building,
-  Mail
 } from 'lucide-react';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 import './BankStatementLetter.css';
 
+const DB_MASTER_STORAGE_KEY = 'ghvdm_db_master_bank_statement_letters_v1';
+
+const DEFAULT_ACCOUNTS = [
+  { id: 'acc-1', accountName: 'NHM Fund Account', accountNumber: '123456789012' },
+  { id: 'acc-2', accountName: 'CMCHIS Account', accountNumber: '234567890123' },
+  { id: 'acc-3', accountName: 'CeMONC Fund', accountNumber: '345678901234' },
+  { id: 'acc-4', accountName: 'Patient Welfare Society', accountNumber: '456789012345' },
+  { id: 'acc-5', accountName: 'SNCU Fund', accountNumber: '567890123456' },
+];
+
+const DEFAULT_SENDER =
+  'மருத்துவர் பி. சாமிநாதன், MBBS, DCH,\nதலைமை குடிமை அறுவை சிகிச்சை நிபுணர் மற்றும்\nமருத்துவ அலுவலர்,\nஅரசு மருத்துவமனை,\nவிருத்தாசலம், கடலூர் மாவட்டம்.';
+
+const DEFAULT_RECIPIENT =
+  'கிளை மேலாளர் அவர்கள்,\nபாரத ஸ்டேட் வங்கி (SBI),\nவிருத்தாசலம் கிளை,\nவிருத்தாசலம்.';
+
+function getTodayIso() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function isoToDmySlash(isoOrStr) {
+  const s = String(isoOrStr || '').trim();
+  if (!s) return '';
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  return s.replace(/[-.]/g, '/');
+}
+
+function dmyToIso(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+}
+
+function deriveSignatureLines(senderText) {
+  const lines = String(senderText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length <= 1) return lines;
+  // Drop first line (doctor personal name) for designation signature block, matching official TN letter style
+  return lines.slice(1);
+}
+
 const BankStatementLetterView = () => {
-  const getTodayFormattedDMY = () => {
-    const d = new Date();
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    return `${day}.${month}.${year}`;
-  };
+  const todayIso = getTodayIso();
+  const currentYear = new Date().getFullYear();
 
-  const [formData, setFormData] = useState({
-    hospitalTitle: 'GOVERNMENT HOSPITAL, VIRUDHACHALAM',
-    subHeader: 'OFFICIAL COMMUNICATION',
-    fromOfficer: 'Dr. P. Saminathan, MBBS, DCH',
-    fromDesignation: 'Chief Civil Surgeon / Medical Officer',
-    fromHospital: 'Government Hospital, Virudhachalam',
-    toRecipient: 'The Branch Manager',
-    bankName: 'State Bank of India',
-    branchName: 'Virudhachalam Branch',
-    refNo: '999/A3/2026',
-    letterDate: getTodayFormattedDMY(),
-    accountName: 'Government Hospital, Virudhachalam',
-    accountType: 'General Bank Account',
-    accountNumber: '11074361834',
-    periodFrom: '01.01.2026',
-    periodTo: `${getTodayFormattedDMY()} (till date)`,
-    email: 'viruthachalamgh@gmail.com'
-  });
+  const [senderAddress, setSenderAddress] = useState(DEFAULT_SENDER);
+  const [recipientAddress, setRecipientAddress] = useState(DEFAULT_RECIPIENT);
+  const [letterDateIso, setLetterDateIso] = useState(todayIso);
+  const [periodFromIso, setPeriodFromIso] = useState(`${currentYear}-01-01`);
+  const [periodToIso, setPeriodToIso] = useState(todayIso);
+  const [bankAccounts, setBankAccounts] = useState(DEFAULT_ACCOUNTS);
+  const [emailId, setEmailId] = useState('viruthachalamgh@gmail.com');
+  const [bankEmail, setBankEmail] = useState('');
+  const [editingLetterId, setEditingLetterId] = useState(null);
+  const [editingLetterNo, setEditingLetterNo] = useState('');
 
-  const [showEditor, setShowEditor] = useState(false);
-  const [copied, setCopied] = useState(false);
+  // Saved DB Master Records
+  const [savedRecords, setSavedRecords] = useState([]);
+  const [loadingRecords, setLoadingRecords] = useState(false);
+  const [savingDb, setSavingDb] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [statusBanner, setStatusBanner] = useState(null); // { type: 'success' | 'error' | 'info', text }
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-  };
+  const previewSheetRef = useRef(null);
 
-  // Download Microsoft Word (.doc) with Office formatting
-  const handleDownloadWord = () => {
-    const contentHtml = `
-      <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-      <head>
-        <meta charset='utf-8'>
-        <title>Bank Statement Request Letter</title>
-        <!--[if gte mso 9]>
-        <xml>
-          <w:WordDocument>
-            <w:View>Print</w:View>
-            <w:Zoom>100</w:Zoom>
-            <w:DoNotOptimizeForBrowser/>
-          </w:WordDocument>
-        </xml>
-        <![endif]-->
-        <style>
-          @page Section1 {
-            size: 595.3pt 841.9pt; /* A4 */
-            margin: 0.8in 0.8in 0.8in 0.8in;
-            mso-header-margin: 0.5in;
-            mso-footer-margin: 0.5in;
-            mso-paper-source: 0;
-          }
-          div.Section1 { page: Section1; }
-          body { 
-            font-family: 'Times New Roman', serif; 
-            font-size: 12pt; 
-            color: #000000; 
-            line-height: 1.4; 
-          }
-          .outer-box {
-            border: 2pt solid #0e4b8a;
-            padding: 18pt 20pt;
-            min-height: 680pt;
-          }
-          .header-title {
-            text-align: center;
-            font-size: 16pt;
-            font-weight: bold;
-            color: #0e4b8a;
-            margin: 0 0 2pt 0;
-          }
-          .header-sub {
-            text-align: center;
-            font-size: 9.5pt;
-            font-weight: bold;
-            color: #334155;
-            letter-spacing: 1.5pt;
-            margin-bottom: 12pt;
-          }
-          .from-to-table {
-            width: 100%;
-            border: 1pt dashed #64748b;
-            margin-bottom: 12pt;
-            border-collapse: collapse;
-          }
-          .from-to-table td {
-            width: 50%;
-            padding: 6pt 10pt;
-            vertical-align: top;
-            font-size: 11pt;
-            line-height: 1.35;
-          }
-          .ref-date-row {
-            text-align: center;
-            font-size: 11.5pt;
-            font-weight: bold;
-            margin: 10pt 0 12pt 0;
-          }
-          .salutation {
-            font-weight: bold;
-            font-size: 11.5pt;
-            margin-bottom: 8pt;
-          }
-          .subject-text {
-            color: #0e4b8a;
-            font-weight: bold;
-            font-size: 11.5pt;
-            line-height: 1.35;
-            margin-bottom: 6pt;
-            padding: 0 10pt;
-          }
-          .ref-text {
-            color: #0e4b8a;
-            font-weight: bold;
-            font-size: 11pt;
-            margin-bottom: 4pt;
-            padding: 0 10pt;
-          }
-          .body-p {
-            text-align: justify;
-            font-size: 11.5pt;
-            line-height: 1.45;
-            margin-bottom: 10pt;
-            text-indent: 20pt;
-          }
-          .body-p-noindent {
-            text-align: justify;
-            font-size: 11.5pt;
-            line-height: 1.45;
-            margin-bottom: 10pt;
-          }
-          .details-table {
-            width: 100%;
-            border: 1.5pt solid #0e4b8a;
-            border-collapse: collapse;
-            margin: 10pt 0 12pt 0;
-          }
-          .details-table td {
-            border: 1pt solid #0e4b8a;
-            padding: 5pt 10pt;
-            font-size: 11pt;
-          }
-          .td-label {
-            width: 32%;
-            background-color: #e0f2fe;
-            color: #0e4b8a;
-            font-weight: bold;
-          }
-          .signature-block {
-            margin-top: 25pt;
-            text-align: right;
-            line-height: 1.35;
-            font-size: 11.5pt;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="Section1">
-          <div class="outer-box">
-            <div class="header-title">${formData.hospitalTitle}</div>
-            <div class="header-sub">${formData.subHeader}</div>
-
-            <table class="from-to-table">
-              <tr>
-                <td>
-                  <b><u>From:</u></b><br/>
-                  <b>${formData.fromOfficer}</b><br/>
-                  ${formData.fromDesignation}<br/>
-                  ${formData.fromHospital}
-                </td>
-                <td>
-                  <b><u>To:</u></b><br/>
-                  <b>${formData.toRecipient}</b><br/>
-                  ${formData.bankName}<br/>
-                  ${formData.branchName}
-                </td>
-              </tr>
-            </table>
-
-            <div class="ref-date-row">
-              <u>R. No.: ${formData.refNo}</u>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u>Date: ${formData.letterDate}</u>
-            </div>
-
-            <div class="salutation">Sir/Madam,</div>
-
-            <div class="subject-text">
-              Sub: Request for Bank Account Statement for the period from ${formData.periodFrom} to ${formData.periodTo} – ${formData.accountType} No. ${formData.accountNumber} – Regarding.
-            </div>
-
-            <div class="ref-text">
-              Ref: Account No. ${formData.accountNumber}
-            </div>
-            <div style="color: #0e4b8a; font-weight: bold; letter-spacing: 2pt; margin-bottom: 8pt; padding: 0 10pt;">
-              ************************************
-            </div>
-
-            <div class="body-p">
-              I request you to kindly furnish the Bank Account Statement of the following Government Hospital General Bank Account for the period from ${formData.periodFrom} to ${formData.periodTo} for official verification and reconciliation of Government accounts.
-            </div>
-
-            <table class="details-table">
-              <tr>
-                <td class="td-label">Account Name</td>
-                <td>${formData.accountName}</td>
-              </tr>
-              <tr>
-                <td class="td-label">Account No.</td>
-                <td>${formData.accountNumber}</td>
-              </tr>
-              <tr>
-                <td class="td-label">Statement Period</td>
-                <td>${formData.periodFrom} to ${formData.periodTo}</td>
-              </tr>
-            </table>
-
-            <div class="body-p-noindent">
-              The statement may kindly include all transactions, opening balance and closing balance, duly authenticated by the bank, and may be sent to ${formData.email}.
-            </div>
-            <div class="body-p-noindent">
-              Kindly take necessary action at the earliest.
-            </div>
-
-            <div class="signature-block">
-              <b>${formData.fromDesignation}</b><br/>
-              ${formData.fromHospital}
-            </div>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob(['\ufeff', contentHtml], {
-      type: 'application/msword;charset=utf-8'
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Bank_Statement_Request_Letter_${formData.accountNumber}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  // Download PDF with exact A4 layout, borders & colors
-  const handleDownloadPDF = () => {
-    try {
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
-      const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
-      const margin = 16;
-      const boxWidth = pageWidth - (margin * 2); // 178mm
-      const boxHeight = pageHeight - (margin * 2); // 265mm
-
-      // Outer Border (Navy Blue)
-      doc.setDrawColor(14, 75, 138);
-      doc.setLineWidth(0.6);
-      doc.rect(margin, margin, boxWidth, boxHeight);
-
-      let y = margin + 12;
-
-      // 1. Hospital Header
-      doc.setFont('times', 'bold');
-      doc.setFontSize(14.5);
-      doc.setTextColor(14, 75, 138);
-      doc.text(formData.hospitalTitle, pageWidth / 2, y, { align: 'center' });
-
-      y += 5;
-      doc.setFontSize(8.5);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(71, 85, 105);
-      doc.text(formData.subHeader, pageWidth / 2, y, { align: 'center' });
-
-      y += 6;
-
-      // 2. From & To Dashed Box
-      const boxTopY = y;
-      const boxH = 26;
-      doc.setDrawColor(100, 116, 139);
-      doc.setLineDashPattern([1.5, 1.5], 0);
-      doc.rect(margin + 6, boxTopY, boxWidth - 12, boxH);
-      doc.setLineDashPattern([], 0); // reset line dash
-
-      const halfInner = (boxWidth - 12) / 2;
-
-      // From Col
-      doc.setFont('times', 'bold');
-      doc.setFontSize(9.5);
-      doc.setTextColor(0, 0, 0);
-      doc.text('From:', margin + 9, boxTopY + 5.5);
-      doc.text(formData.fromOfficer, margin + 9, boxTopY + 10);
-      doc.setFont('times', 'normal');
-      doc.text(formData.fromDesignation, margin + 9, boxTopY + 14.5);
-      doc.text(formData.fromHospital, margin + 9, boxTopY + 19);
-
-      // To Col
-      const rightColX = margin + 6 + halfInner + 4;
-      doc.setFont('times', 'bold');
-      doc.text('To:', rightColX, boxTopY + 5.5);
-      doc.text(formData.toRecipient, rightColX, boxTopY + 10);
-      doc.setFont('times', 'normal');
-      doc.text(formData.bankName, rightColX, boxTopY + 14.5);
-      doc.text(formData.branchName, rightColX, boxTopY + 19);
-
-      y = boxTopY + boxH + 8;
-
-      // 3. R. No. & Date Row
-      doc.setFont('times', 'bold');
-      doc.setFontSize(10.5);
-      doc.setTextColor(0, 0, 0);
-      const refDateText = `R. No.: ${formData.refNo}          Date: ${formData.letterDate}`;
-      doc.text(refDateText, pageWidth / 2, y, { align: 'center' });
-      // Underline the ref and date
-      doc.setLineWidth(0.25);
-      doc.setDrawColor(0, 0, 0);
-      doc.line(pageWidth / 2 - 40, y + 1, pageWidth / 2 + 40, y + 1);
-
-      y += 8;
-
-      // 4. Salutation
-      doc.text('Sir/Madam,', margin + 8, y);
-      y += 6;
-
-      // 5. Subject
-      doc.setTextColor(14, 75, 138);
-      doc.setFont('times', 'bold');
-      doc.setFontSize(10);
-      const subText = `Sub: Request for Bank Account Statement for the period from ${formData.periodFrom} to ${formData.periodTo} – ${formData.accountType} No. ${formData.accountNumber} – Regarding.`;
-      const splitSub = doc.splitTextToSize(subText, boxWidth - 28);
-      doc.text(splitSub, pageWidth / 2, y, { align: 'center' });
-      y += splitSub.length * 4.8 + 2;
-
-      // Reference
-      doc.text(`Ref: Account No. ${formData.accountNumber}`, pageWidth / 2, y, { align: 'center' });
-      y += 4;
-      doc.setFontSize(9);
-      doc.text('************************************', pageWidth / 2, y, { align: 'center' });
-      y += 6;
-
-      // 6. Body Text
-      doc.setTextColor(0, 0, 0);
-      doc.setFont('times', 'normal');
-      doc.setFontSize(10);
-      const p1 = `I request you to kindly furnish the Bank Account Statement of the following Government Hospital General Bank Account for the period from ${formData.periodFrom} to ${formData.periodTo} for official verification and reconciliation of Government accounts.`;
-      const splitP1 = doc.splitTextToSize(p1, boxWidth - 16);
-      doc.text(splitP1, margin + 8, y);
-      y += splitP1.length * 4.8 + 4;
-
-      // 7. Account Details Table
-      autoTable(doc, {
-        startY: y,
-        margin: { left: margin + 8, right: margin + 8 },
-        body: [
-          ['Account Name', formData.accountName],
-          ['Account No.', formData.accountNumber],
-          ['Statement Period', `${formData.periodFrom} to ${formData.periodTo}`]
-        ],
-        theme: 'grid',
-        styles: {
-          font: 'times',
-          fontSize: 9.5,
-          cellPadding: 2,
-          lineColor: [14, 75, 138],
-          lineWidth: 0.25
-        },
-        columnStyles: {
-          0: { fillColor: [224, 242, 254], textColor: [14, 75, 138], fontStyle: 'bold', cellWidth: 50 },
-          1: { textColor: [0, 0, 0], fontStyle: 'normal' }
-        }
-      });
-
-      y = doc.lastAutoTable.finalY + 6;
-
-      // 8. Closing paragraphs
-      const p2 = `The statement may kindly include all transactions, opening balance and closing balance, duly authenticated by the bank, and may be sent to ${formData.email}.`;
-      const splitP2 = doc.splitTextToSize(p2, boxWidth - 16);
-      doc.text(splitP2, margin + 8, y);
-      y += splitP2.length * 4.8 + 3;
-
-      doc.text('Kindly take necessary action at the earliest.', margin + 8, y);
-
-      // 9. Signature Block
-      const sigY = margin + boxHeight - 22;
-      doc.setFont('times', 'bold');
-      doc.text(formData.fromDesignation, margin + boxWidth - 8, sigY, { align: 'right' });
-      doc.setFont('times', 'normal');
-      doc.text(formData.fromHospital, margin + boxWidth - 8, sigY + 5, { align: 'right' });
-
-      doc.save(`Bank_Statement_Request_${formData.accountNumber}.pdf`);
-    } catch (err) {
-      console.error('PDF export error:', err);
-      window.print();
+  const showStatus = (type, text) => {
+    setStatusBanner({ type, text });
+    if (type !== 'error') {
+      setTimeout(() => {
+        setStatusBanner((prev) => (prev?.text === text ? null : prev));
+      }, 5000);
     }
   };
 
-  // Copy full text to clipboard
-  const handleCopyText = () => {
-    const text = `
-${formData.hospitalTitle}
-${formData.subHeader}
+  // Load saved records from PostgreSQL DB MASTER on mount
+  const fetchDbMasterRecords = async () => {
+    setLoadingRecords(true);
+    try {
+      const res = await fetch(`/api/tenders-sql?route=bank-statement-letters&_t=${Date.now()}`, {
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && Array.isArray(data.letters)) {
+          setSavedRecords(data.letters);
+          try {
+            localStorage.setItem(DB_MASTER_STORAGE_KEY, JSON.stringify(data.letters));
+          } catch {}
+          setLoadingRecords(false);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('DB Master fetch fallback to localStorage:', err?.message);
+    }
+    try {
+      const cached = JSON.parse(localStorage.getItem(DB_MASTER_STORAGE_KEY) || '[]');
+      if (Array.isArray(cached)) setSavedRecords(cached);
+    } catch {}
+    setLoadingRecords(false);
+  };
 
-From:
-${formData.fromOfficer}
-${formData.fromDesignation}
-${formData.fromHospital}
+  useEffect(() => {
+    fetchDbMasterRecords();
+  }, []);
 
-To:
-${formData.toRecipient}
-${formData.bankName}
-${formData.branchName}
+  const letterDateDisplay = isoToDmySlash(letterDateIso);
+  const periodFromDisplay = isoToDmySlash(periodFromIso);
+  const periodToDisplay = isoToDmySlash(periodToIso);
+  const senderLines = String(senderAddress || '').split(/\r?\n/).filter((l) => l.trim() !== '');
+  const recipientLines = String(recipientAddress || '').split(/\r?\n/).filter((l) => l.trim() !== '');
+  const signatureLines = deriveSignatureLines(senderAddress);
 
-R. No.: ${formData.refNo}          Date: ${formData.letterDate}
+  // Account row handlers
+  const handleAddAccountRow = () => {
+    setBankAccounts((prev) => [
+      ...prev,
+      { id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, accountName: '', accountNumber: '' },
+    ]);
+  };
 
-Sir/Madam,
+  const handleUpdateAccountRow = (id, field, value) => {
+    setBankAccounts((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, [field]: value } : row))
+    );
+  };
 
-Sub: Request for Bank Account Statement for the period from ${formData.periodFrom} to ${formData.periodTo} – ${formData.accountType} No. ${formData.accountNumber} – Regarding.
-Ref: Account No. ${formData.accountNumber}
-
-I request you to kindly furnish the Bank Account Statement of the following Government Hospital General Bank Account for the period from ${formData.periodFrom} to ${formData.periodTo} for official verification and reconciliation of Government accounts.
-
-Account Name: ${formData.accountName}
-Account No.: ${formData.accountNumber}
-Statement Period: ${formData.periodFrom} to ${formData.periodTo}
-
-The statement may kindly include all transactions, opening balance and closing balance, duly authenticated by the bank, and may be sent to ${formData.email}.
-Kindly take necessary action at the earliest.
-
-${formData.fromDesignation}
-${formData.fromHospital}
-    `.trim();
-
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+  const handleDeleteAccountRow = (id) => {
+    setBankAccounts((prev) => {
+      if (prev.length <= 1) {
+        showStatus('error', 'குறைந்தபட்சம் ஒரு வங்கி கணக்கு விவரமாவது இருக்க வேண்டும்.');
+        return prev;
+      }
+      return prev.filter((row) => row.id !== id);
     });
+  };
+
+  const handleResetForm = () => {
+    setEditingLetterId(null);
+    setEditingLetterNo('');
+    setSenderAddress(DEFAULT_SENDER);
+    setRecipientAddress(DEFAULT_RECIPIENT);
+    setLetterDateIso(todayIso);
+    setPeriodFromIso(`${currentYear}-01-01`);
+    setPeriodToIso(todayIso);
+    setBankAccounts(DEFAULT_ACCOUNTS);
+    setEmailId('viruthachalamgh@gmail.com');
+    setBankEmail('');
+    showStatus('info', 'படிவம் இயல்புநிலை மதிப்புகளுக்கு (Default) மீட்டமைக்கப்பட்டது.');
+  };
+
+  // Generate crisp A4 Tamil PDF via html2canvas + jsPDF (returns { doc, filename, base64 })
+  const buildA4TamilPdf = async () => {
+    const el = previewSheetRef.current;
+    if (!el) throw new Error('Preview sheet not ready');
+    const canvas = await html2canvas(el, {
+      scale: 2.2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      logging: false,
+    });
+    const imgData = canvas.toDataURL('image/png', 1.0);
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth(); // 210mm
+    const pageH = doc.internal.pageSize.getHeight(); // 297mm
+    const imgRatio = canvas.height / canvas.width;
+    let renderW = pageW;
+    let renderH = renderW * imgRatio;
+    if (renderH > pageH) {
+      renderH = pageH;
+      renderW = renderH / imgRatio;
+    }
+    const xOffset = (pageW - renderW) / 2;
+    doc.addImage(imgData, 'PNG', xOffset, 0, renderW, renderH, undefined, 'FAST');
+    const safeDate = letterDateDisplay.replace(/\//g, '-') || todayIso;
+    const filename = `Bank_Statement_Letter_${safeDate}.pdf`;
+    const dataUri = doc.output('datauristring');
+    const base64 = dataUri.split(',')[1] || '';
+    return { doc, filename, base64 };
+  };
+
+  const handleDownloadPdf = async () => {
+    setGeneratingPdf(true);
+    try {
+      const { doc, filename } = await buildA4TamilPdf();
+      doc.save(filename);
+      showStatus('success', `✓ A4 தமிழ் கடிதம் PDF பதிவிறக்கம் செய்யப்பட்டது (${filename}).`);
+    } catch (err) {
+      console.error('PDF generation failed:', err);
+      showStatus('error', `PDF உருவாக்க முடியவில்லை: ${err?.message || 'Error'}`);
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
+  // Save permanently to PostgreSQL DB MASTER
+  const handleSaveToDbMaster = async ({ silent = false, emailSentStatus = '', emailSentAt = '' } = {}) => {
+    const cleanedAccounts = bankAccounts
+      .map((a) => ({
+        accountName: String(a.accountName || '').trim(),
+        accountNumber: String(a.accountNumber || '').trim(),
+      }))
+      .filter((a) => a.accountName || a.accountNumber);
+
+    if (!senderAddress.trim() || !recipientAddress.trim() || !letterDateDisplay || !periodFromDisplay || !periodToDisplay) {
+      showStatus('error', 'அனுப்புநர், பெறுநர், நாள் மற்றும் அறிக்கை பீரியட் ஆகியவற்றை நிரப்பவும்.');
+      return null;
+    }
+    if (cleanedAccounts.length === 0) {
+      showStatus('error', 'குறைந்தபட்சம் ஒரு வங்கி கணக்கு விவரமாவது உள்ளிடவும்.');
+      return null;
+    }
+
+    setSavingDb(true);
+    try {
+      const isUpdatingExisting = Boolean(editingLetterId);
+      const payload = {
+        id: editingLetterId || undefined,
+        letterNo: editingLetterNo || undefined,
+        senderAddress: senderAddress.trim(),
+        recipientAddress: recipientAddress.trim(),
+        letterDate: letterDateDisplay,
+        periodFrom: periodFromDisplay,
+        periodTo: periodToDisplay,
+        bankAccounts: cleanedAccounts,
+        emailId: emailId.trim(),
+        bankEmail: bankEmail.trim(),
+        emailSentStatus: emailSentStatus || (isUpdatingExisting ? 'Updated in DB Master' : 'Saved in DB Master'),
+        emailSentAt,
+      };
+
+      const res = await fetch('/api/tenders-sql?route=bank-statement-letters', {
+        method: isUpdatingExisting ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'DB Master Save Failed');
+      }
+
+      const savedLetter = data.letter;
+      if (savedLetter?.id) {
+        setEditingLetterId(Number(savedLetter.id));
+        if (savedLetter.letter_no || savedLetter.letterNo) {
+          setEditingLetterNo(savedLetter.letter_no || savedLetter.letterNo);
+        }
+      }
+
+      await fetchDbMasterRecords();
+      if (!silent) {
+        showStatus(
+          'success',
+          `✓ DB MASTER-ல் நிரந்தரமாகச் சேமிக்கப்பட்டது! (${savedLetter?.letterNo || savedLetter?.letter_no || 'Saved'} • ${cleanedAccounts.length} கணக்குகள்)`
+        );
+      }
+      return savedLetter;
+    } catch (err) {
+      console.error('Save DB Master error:', err);
+      if (!silent) {
+        showStatus('error', `DB Master-ல் சேமிக்க முடியவில்லை: ${err?.message || 'Network Error'}`);
+      }
+      return null;
+    } finally {
+      setSavingDb(false);
+    }
+  };
+
+  // Send Email with Generated A4 Tamil PDF Attachment
+  const handleSendEmailWithPdf = async () => {
+    const targetTo = (bankEmail || emailId || '').trim();
+    if (!targetTo || !targetTo.includes('@')) {
+      showStatus('error', 'சரியான மின்னஞ்சல் முகவரியை (Recipient Email ID) உள்ளிடவும்.');
+      return;
+    }
+
+    setSendingEmail(true);
+    try {
+      const { filename, base64 } = await buildA4TamilPdf();
+      const subject = `Bank Statement Request (${periodFromDisplay} to ${periodToDisplay}) – Government Hospital, Virudhachalam`;
+      const accSummary = bankAccounts
+        .filter((a) => a.accountName || a.accountNumber)
+        .map((a, idx) => `${idx + 1}. ${a.accountName} — A/c No: ${a.accountNumber}`)
+        .join('\n');
+
+      const textBody = [
+        `அனுப்புநர்:`,
+        senderAddress,
+        ``,
+        `பெறுநர்:`,
+        recipientAddress,
+        ``,
+        `நாள்: ${letterDateDisplay}`,
+        `பொருள்: வங்கி அறிக்கை - அரசு மருத்துவமனை, விருத்தாசலம் நிர்வாகப் பயன்பாட்டில் உள்ள வங்கி கணக்குகளுக்கான ${periodFromDisplay} முதல் ${periodToDisplay} வரையிலான வங்கி கணக்கு அறிக்கைகள் கோருதல் - தொடர்பாக.`,
+        ``,
+        `வங்கி கணக்குகள்:`,
+        accSummary,
+        ``,
+        `மேற்கண்ட வங்கி கணக்கு அறிக்கைகளை ${emailId} என்ற மின்னஞ்சல் முகவரிக்கு அனுப்பி வைக்குமாறு அன்புடன் கேட்டுக்கொள்கிறோம்.`,
+      ].join('\n');
+
+      const htmlBody = `
+        <div style="font-family: 'Noto Sans Tamil', Arial, sans-serif; max-width: 720px; margin: 0 auto; border: 2px solid #0e4b8a; border-radius: 10px; overflow: hidden;">
+          <div style="background: #0e4b8a; color: #ffffff; padding: 14px 20px; text-align: center;">
+            <h2 style="margin: 0; font-size: 17px;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
+            <p style="margin: 4px 0 0; font-size: 12.5px; color: #bae6fd; font-weight: bold;">வங்கி கணக்கு அறிக்கை கோரும் கடிதம் (Bank Statement Letter – A4 PDF Attached)</p>
+          </div>
+          <div style="padding: 18px 22px; background: #ffffff; color: #0f172a; line-height: 1.6; font-size: 13.5px;">
+            <p style="margin: 0 0 8px;"><strong>நாள்:</strong> ${letterDateDisplay} &nbsp;|&nbsp; <strong>அறிக்கை பீரியட்:</strong> ${periodFromDisplay} முதல் ${periodToDisplay}</p>
+            <p style="margin: 0 0 10px;"><strong>பொருள்:</strong> அரசு மருத்துவமனை, விருத்தாசலம் நிர்வாகப் பயன்பாட்டில் உள்ள வங்கி கணக்குகளுக்கான ${periodFromDisplay} முதல் ${periodToDisplay} வரையிலான வங்கி கணக்கு அறிக்கைகள் கோருதல் - தொடர்பாக.</p>
+            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; white-space: pre-line;">${accSummary}</div>
+            <p style="margin: 0;">இணைக்கப்பட்டுள்ள <strong>${filename}</strong> (A4 தமிழ் கடிதம்) பார்த்து, வங்கி கணக்கு அறிக்கைகளை <strong>${emailId}</strong> என்ற மின்னஞ்சல் முகவரிக்கு அனுப்பி வைக்குமாறு கேட்டுக்கொள்கிறோம்.</p>
+          </div>
+        </div>
+      `;
+
+      const emailRes = await fetch('/api/send-etender-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: targetTo,
+          companyName: 'Branch Manager / Bank Official',
+          refNumber: editingLetterNo || `BSL-${letterDateDisplay}`,
+          subject,
+          content: textBody,
+          html: htmlBody,
+          pdfBase64: base64,
+          pdfFilename: filename,
+          manualTenderDispatch: true,
+        }),
+      });
+
+      const emailJson = await emailRes.json().catch(() => null);
+      if (!emailRes.ok || !emailJson?.sent) {
+        throw new Error(emailJson?.error || 'Email Dispatch Failed');
+      }
+
+      const nowStr = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+      await handleSaveToDbMaster({
+        silent: true,
+        emailSentStatus: `Sent to ${targetTo}`,
+        emailSentAt: nowStr,
+      });
+
+      setEmailModalOpen(false);
+      showStatus('success', `✓ மின்னஞ்சல் (PDF இணைப்புடன்) வெற்றிகரமாக ${targetTo}-க்கு அனுப்பப்பட்டது & DB Master-ல் பதிவானது!`);
+    } catch (err) {
+      console.error('Send email error:', err);
+      showStatus('error', `மின்னஞ்சல் அனுப்ப முடியவில்லை: ${err?.message || 'Error'}`);
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  // Load a saved record from DB Master back into Form + Live Preview
+  const handleLoadRecord = (rec) => {
+    setEditingLetterId(rec.id);
+    setEditingLetterNo(rec.letterNo || '');
+    setSenderAddress(rec.senderAddress || DEFAULT_SENDER);
+    setRecipientAddress(rec.recipientAddress || DEFAULT_RECIPIENT);
+    setLetterDateIso(dmyToIso(rec.letterDate) || todayIso);
+    setPeriodFromIso(dmyToIso(rec.periodFrom) || `${currentYear}-01-01`);
+    setPeriodToIso(dmyToIso(rec.periodTo) || todayIso);
+    const loadedAccs =
+      Array.isArray(rec.bankAccounts) && rec.bankAccounts.length > 0
+        ? rec.bankAccounts.map((a, idx) => ({
+            id: `loaded-${rec.id}-${idx}`,
+            accountName: a.accountName || '',
+            accountNumber: a.accountNumber || '',
+          }))
+        : DEFAULT_ACCOUNTS;
+    setBankAccounts(loadedAccs);
+    setEmailId(rec.emailId || 'viruthachalamgh@gmail.com');
+    setBankEmail(rec.bankEmail || '');
+    showStatus('info', `✓ ${rec.letterNo || `Record #${rec.id}`} ஏற்றப்பட்டது — Live Preview தயாராக உள்ளது.`);
+  };
+
+  const handleDeleteRecord = async (rec) => {
+    if (!window.confirm(`"${rec.letterNo || `Record #${rec.id}`}" பதிவை DB Master-லிருந்து நிரந்தரமாக நீக்கவா?`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/tenders-sql?route=bank-statement-letters&id=${rec.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Delete failed');
+      if (editingLetterId === rec.id) {
+        setEditingLetterId(null);
+        setEditingLetterNo('');
+      }
+      await fetchDbMasterRecords();
+      showStatus('success', `✓ பதிவு ${rec.letterNo || `#${rec.id}`} நீக்கப்பட்டது.`);
+    } catch (err) {
+      showStatus('error', `நீக்க முடியவில்லை: ${err?.message || 'Error'}`);
+    }
   };
 
   return (
     <div className="bsl-container">
       {/* Top Action Toolbar */}
-      <div className="bsl-toolbar">
+      <div className="bsl-toolbar no-print">
         <div className="bsl-toolbar-title">
-          <Landmark size={20} />
-          <span>Bank Statement Request Letter (A4 Official Communication)</span>
+          <Landmark size={22} />
+          <div>
+            <div>Bank Statement Letter – வங்கி அறிக்கை கடிதம்</div>
+            <div className="bsl-toolbar-sub">
+              Input Form-ல் உள்ளிடும் அனைத்து விவரங்களும் வலதுபுற A4 தமிழ் கடிதத்தில் தானாகத் தோன்றும் &amp; DB Master-ல் சேமிக்கப்படும்
+            </div>
+          </div>
         </div>
 
         <div className="bsl-toolbar-actions">
-          <button 
-            className="bsl-btn"
-            onClick={() => setShowEditor(!showEditor)}
-            title="Edit letter details"
+          <button
+            type="button"
+            className="bsl-btn bsl-btn-save"
+            disabled={savingDb}
+            onClick={() => handleSaveToDbMaster({ silent: false })}
+            title="Save permanently to PostgreSQL DB Master"
           >
-            <Sliders size={15} />
-            {showEditor ? 'Hide Edit Fields' : 'Edit Letter Details'}
+            <Save size={15} />
+            {savingDb ? 'Saving...' : editingLetterId ? 'Update DB Master' : 'Save (DB Master)'}
           </button>
 
-          <button 
-            className="bsl-btn"
-            onClick={handleCopyText}
-            title="Copy letter text to clipboard"
-          >
-            {copied ? <Check size={15} color="#16a34a" /> : <Copy size={15} />}
-            {copied ? 'Copied!' : 'Copy Text'}
-          </button>
-
-          <button 
-            className="bsl-btn bsl-btn-word"
-            onClick={handleDownloadWord}
-            title="Download Word file (.doc / .docx) with colors and formatting"
-          >
-            <Download size={15} />
-            Download Word (.docx)
-          </button>
-
-          <button 
+          <button
+            type="button"
             className="bsl-btn bsl-btn-pdf"
-            onClick={handleDownloadPDF}
-            title="Download PDF version"
+            disabled={generatingPdf}
+            onClick={handleDownloadPdf}
+            title="Generate & Download A4 Tamil PDF"
           >
             <Download size={15} />
-            Download PDF
+            {generatingPdf ? 'Creating PDF...' : 'Download PDF'}
           </button>
 
-          <button 
+          <button
+            type="button"
             className="bsl-btn bsl-btn-primary"
             onClick={() => window.print()}
-            title="Print directly on A4 paper"
+            title="Print A4 Letter"
           >
             <Printer size={15} />
-            Print Letter
+            Print A4
+          </button>
+
+          <button
+            type="button"
+            className="bsl-btn bsl-btn-email"
+            disabled={sendingEmail}
+            onClick={() => setEmailModalOpen(true)}
+            title="Send Letter with PDF Attachment via Email"
+          >
+            <Mail size={15} />
+            Send Email
           </button>
         </div>
       </div>
 
+      {/* Compact 6-Step Workflow Strip */}
+      <div className="bsl-workflow-strip no-print">
+        {[
+          '1. Open Bank Statement Letter',
+          '2. Enter Input Form Details',
+          '3. Live Tamil Letter Preview',
+          '4. Save (DB Master)',
+          '5. Print / PDF (A4)',
+          '6. Send Email (PDF Attachment)',
+        ].map((step, i) => (
+          <React.Fragment key={step}>
+            <span className="bsl-wf-pill">{step}</span>
+            {i < 5 && <span className="bsl-wf-arrow">→</span>}
+          </React.Fragment>
+        ))}
+      </div>
+
+      {/* Status Notification */}
+      {statusBanner && (
+        <div className={`bsl-status-banner bsl-status-${statusBanner.type} no-print`}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {statusBanner.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+            <span>{statusBanner.text}</span>
+          </div>
+          <button type="button" onClick={() => setStatusBanner(null)} className="bsl-status-close">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {/* Main Split View: Left Input Form + Right Live A4 Tamil Letter Preview */}
       <div className="bsl-scroll">
-        {/* Collapsible Edit Panel */}
-        {showEditor && (
-          <div className="bsl-edit-panel no-print">
-            <h4><Sliders size={16} /> Edit Letter Information</h4>
-            <div className="bsl-edit-grid">
-              <div className="bsl-field">
-                <label>R. No. (Reference Number):</label>
-                <input 
-                  type="text" 
-                  name="refNo" 
-                  value={formData.refNo} 
-                  onChange={handleChange} 
+        <div className="bsl-split-layout">
+          {/* LEFT: Proceedings / Letter Input Form */}
+          <div className="bsl-form-card no-print">
+            <div className="bsl-form-header">
+              <span>📋 Proceedings / Letter Input Form (உள்ளீட்டு படிவம்)</span>
+              {editingLetterNo && <span className="bsl-ref-chip">{editingLetterNo}</span>}
+            </div>
+
+            <div className="bsl-form-body">
+              {/* 1. Sender Address */}
+              <div className="bsl-input-row">
+                <label className="bsl-input-label">
+                  அனுப்புநர் முகவரி <span className="bsl-req">*</span>
+                </label>
+                <textarea
+                  rows={5}
+                  value={senderAddress}
+                  onChange={(e) => setSenderAddress(e.target.value)}
+                  className="bsl-textarea"
+                  placeholder="அனுப்புநர் பெயர், பதவி, மருத்துவமனை முகவரி..."
                 />
               </div>
 
-              <div className="bsl-field">
-                <label>Letter Date:</label>
-                <input 
-                  type="text" 
-                  name="letterDate" 
-                  value={formData.letterDate} 
-                  onChange={handleChange} 
+              {/* 2. Recipient Address */}
+              <div className="bsl-input-row">
+                <label className="bsl-input-label">
+                  பெறுநர் முகவரி <span className="bsl-req">*</span>
+                </label>
+                <textarea
+                  rows={4}
+                  value={recipientAddress}
+                  onChange={(e) => setRecipientAddress(e.target.value)}
+                  className="bsl-textarea"
+                  placeholder="கிளை மேலாளர், வங்கியின் பெயர், கிளை முகவரி..."
                 />
               </div>
 
-              <div className="bsl-field">
-                <label>Account Number:</label>
-                <input 
-                  type="text" 
-                  name="accountNumber" 
-                  value={formData.accountNumber} 
-                  onChange={handleChange} 
-                />
+              {/* 3. Letter Date */}
+              <div className="bsl-input-row">
+                <label className="bsl-input-label">
+                  நாள் <span className="bsl-req">*</span>
+                </label>
+                <div className="bsl-date-flex">
+                  <div className="bsl-date-wrap">
+                    <Calendar size={15} className="bsl-date-icon" />
+                    <input
+                      type="date"
+                      value={letterDateIso}
+                      onChange={(e) => setLetterDateIso(e.target.value)}
+                      className="bsl-date-input"
+                    />
+                  </div>
+                  <span className="bsl-date-dmy-badge">{letterDateDisplay}</span>
+                </div>
               </div>
 
-              <div className="bsl-field">
-                <label>Statement Period (From):</label>
-                <input 
-                  type="text" 
-                  name="periodFrom" 
-                  value={formData.periodFrom} 
-                  onChange={handleChange} 
-                />
+              {/* 4. Statement Period (From - To) */}
+              <div className="bsl-input-row">
+                <label className="bsl-input-label">
+                  அறிக்கை பீரியட் <span className="bsl-req">*</span>
+                </label>
+                <div className="bsl-period-flex">
+                  <div className="bsl-date-wrap">
+                    <input
+                      type="date"
+                      value={periodFromIso}
+                      onChange={(e) => setPeriodFromIso(e.target.value)}
+                      className="bsl-date-input"
+                    />
+                  </div>
+                  <span className="bsl-period-sep">முதல்</span>
+                  <div className="bsl-date-wrap">
+                    <input
+                      type="date"
+                      value={periodToIso}
+                      onChange={(e) => setPeriodToIso(e.target.value)}
+                      className="bsl-date-input"
+                    />
+                  </div>
+                </div>
+                <div className="bsl-period-preview-hint">
+                  Display: <strong>{periodFromDisplay}</strong> முதல் <strong>{periodToDisplay}</strong>
+                </div>
               </div>
 
-              <div className="bsl-field">
-                <label>Statement Period (To):</label>
-                <input 
-                  type="text" 
-                  name="periodTo" 
-                  value={formData.periodTo} 
-                  onChange={handleChange} 
-                />
+              {/* 5. Bank Accounts List (Dynamic Add / Edit / Remove) */}
+              <div className="bsl-accounts-section">
+                <div className="bsl-accounts-header">
+                  <span>
+                    வங்கி கணக்குகள் – பட்டியல் <span className="bsl-req">*</span> ({bankAccounts.length})
+                  </span>
+                  <button type="button" onClick={handleAddAccountRow} className="bsl-add-acc-btn">
+                    <Plus size={15} /> Add Row
+                  </button>
+                </div>
+
+                <table className="bsl-acc-input-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '48px', textAlign: 'center' }}>வ. எண்.</th>
+                      <th>வங்கி கணக்கின் பெயர்</th>
+                      <th>வங்கி கணக்கு எண்.</th>
+                      <th style={{ width: '44px', textAlign: 'center' }}>நீக்கு</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bankAccounts.map((acc, idx) => (
+                      <tr key={acc.id}>
+                        <td style={{ textAlign: 'center', fontWeight: 700 }}>{idx + 1}.</td>
+                        <td>
+                          <input
+                            type="text"
+                            value={acc.accountName}
+                            onChange={(e) => handleUpdateAccountRow(acc.id, 'accountName', e.target.value)}
+                            placeholder="உதா: NHM Fund Account"
+                            className="bsl-cell-input"
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="text"
+                            value={acc.accountNumber}
+                            onChange={(e) => handleUpdateAccountRow(acc.id, 'accountNumber', e.target.value)}
+                            placeholder="கணக்கு எண்..."
+                            className="bsl-cell-input bsl-mono"
+                          />
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAccountRow(acc.id)}
+                            className="bsl-del-row-btn"
+                            title="Delete Row"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
 
-              <div className="bsl-field">
-                <label>Bank Name:</label>
-                <input 
-                  type="text" 
-                  name="bankName" 
-                  value={formData.bankName} 
-                  onChange={handleChange} 
-                />
+              {/* 6. Email ID */}
+              <div className="bsl-input-row">
+                <label className="bsl-input-label">
+                  மின்னஞ்சல் முகவரி <span className="bsl-req">*</span>
+                </label>
+                <div className="bsl-email-wrap">
+                  <Mail size={16} color="#0e4b8a" />
+                  <input
+                    type="email"
+                    value={emailId}
+                    onChange={(e) => setEmailId(e.target.value)}
+                    className="bsl-email-input"
+                    placeholder="viruthachalamgh@gmail.com"
+                  />
+                </div>
               </div>
 
-              <div className="bsl-field">
-                <label>Branch Name:</label>
-                <input 
-                  type="text" 
-                  name="branchName" 
-                  value={formData.branchName} 
-                  onChange={handleChange} 
-                />
-              </div>
+              {/* Bottom Form Action Buttons */}
+              <div className="bsl-form-actions">
+                <button
+                  type="button"
+                  disabled={savingDb}
+                  onClick={() => handleSaveToDbMaster({ silent: false })}
+                  className="bsl-form-btn bsl-fbtn-save"
+                >
+                  <Save size={16} />
+                  {savingDb ? 'Saving...' : 'சேமி (Save DB Master)'}
+                </button>
 
-              <div className="bsl-field">
-                <label>Official Email:</label>
-                <input 
-                  type="email" 
-                  name="email" 
-                  value={formData.email} 
-                  onChange={handleChange} 
-                />
-              </div>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="bsl-form-btn bsl-fbtn-print"
+                >
+                  <Printer size={16} />
+                  அச்சிடு (Print)
+                </button>
 
-              <div className="bsl-field">
-                <label>Officer Name & Degrees:</label>
-                <input 
-                  type="text" 
-                  name="fromOfficer" 
-                  value={formData.fromOfficer} 
-                  onChange={handleChange} 
-                />
-              </div>
+                <button
+                  type="button"
+                  disabled={sendingEmail}
+                  onClick={() => setEmailModalOpen(true)}
+                  className="bsl-form-btn bsl-fbtn-email"
+                >
+                  <Send size={16} />
+                  மின்னஞ்சல் (Email)
+                </button>
 
-              <div className="bsl-field">
-                <label>Officer Designation:</label>
-                <input 
-                  type="text" 
-                  name="fromDesignation" 
-                  value={formData.fromDesignation} 
-                  onChange={handleChange} 
-                />
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  className="bsl-form-btn bsl-fbtn-cancel"
+                >
+                  <X size={16} />
+                  ரத்துசெய் (Reset)
+                </button>
               </div>
             </div>
           </div>
-        )}
 
-        {/* The Exact A4 Color-Designed Government-Office Style Sheet (Matching Image 1) */}
-        <div className="bsl-a4-sheet" id="bank-statement-letter-sheet">
-          <div className="bsl-letter-border">
-            {/* Header Title */}
-            <div className="bsl-header-center">
-              <div className="bsl-hospital-name">{formData.hospitalTitle}</div>
-              <div className="bsl-sub-official">{formData.subHeader}</div>
+          {/* RIGHT: Live A4 Tamil Official Letter Preview */}
+          <div className="bsl-preview-wrapper">
+            <div className="bsl-preview-badge no-print">
+              <Eye size={15} /> Live A4 தமிழ் கடிதம் முன்னோட்டம் (தானியங்கி புதுப்பிப்பு)
             </div>
 
-            {/* From & To Dashed Box */}
-            <div className="bsl-from-to-box">
-              <div className="bsl-from-col">
-                <div className="bsl-section-label">From:</div>
-                <div className="bsl-name-bold">{formData.fromOfficer}</div>
-                <div>{formData.fromDesignation}</div>
-                <div>{formData.fromHospital}</div>
+            <div className="bsl-a4-tamil-sheet" ref={previewSheetRef} id="bsl-a4-tamil-sheet">
+              <div className="bsl-tamil-inner">
+                {/* Sender + Date Row */}
+                <div className="bsl-tamil-top-row">
+                  <div className="bsl-tamil-addr-block">
+                    <div className="bsl-tamil-label">அனுப்புநர் :</div>
+                    <div className="bsl-tamil-lines">
+                      {senderLines.map((line, i) => (
+                        <div key={i}>{line}</div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="bsl-tamil-date-box">
+                    <strong>நாள் : {letterDateDisplay}</strong>
+                  </div>
+                </div>
+
+                {/* Recipient Row */}
+                <div className="bsl-tamil-addr-block" style={{ marginTop: '14px' }}>
+                  <div className="bsl-tamil-label">பெறுநர் :</div>
+                  <div className="bsl-tamil-lines">
+                    {recipientLines.map((line, i) => (
+                      <div key={i}>{line}</div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Subject (பொருள்) */}
+                <div className="bsl-tamil-subject-row">
+                  <div className="bsl-tamil-label" style={{ textDecoration: 'underline' }}>பொருள் :</div>
+                  <div className="bsl-tamil-subject-text">
+                    வங்கி அறிக்கை – அரசு மருத்துவமனை, விருத்தாசலம் நிர்வாகப் பயன்பாட்டில் உள்ள வங்கி கணக்குகளுக்கான{' '}
+                    <strong>{periodFromDisplay}</strong> முதல் <strong>{periodToDisplay}</strong> வரையிலான வங்கி கணக்கு அறிக்கைகள் கோருதல் – தொடர்பாக.
+                  </div>
+                </div>
+
+                {/* Intro Paragraph */}
+                <p className="bsl-tamil-para">
+                  விருத்தாசலம் அரசு மருத்துவமனையின் பல்வேறு நிர்வாக மற்றும் மருத்துவமனை சார்ந்த பணிகளுக்காக தங்களது வங்கிக் கிளையில் கீழ்க்கண்ட வங்கி கணக்குகள் பராமரிக்கப்பட்டு வருகின்றன என்பதைத் தெரிவித்துக் கொள்கிறோம்.
+                </p>
+
+                {/* Bank Accounts Table */}
+                <table className="bsl-tamil-accounts-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '14%' }}>வ. எண்.</th>
+                      <th style={{ width: '50%' }}>வங்கி கணக்கின் பெயர்</th>
+                      <th style={{ width: '36%' }}>வங்கி கணக்கு எண்.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bankAccounts.map((acc, idx) => (
+                      <tr key={acc.id}>
+                        <td style={{ textAlign: 'center' }}>{idx + 1}.</td>
+                        <td style={{ textAlign: 'left', paddingLeft: '14px' }}>{acc.accountName || '—'}</td>
+                        <td style={{ textAlign: 'center', fontWeight: 700 }}>{acc.accountNumber || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Audit Period Paragraph */}
+                <p className="bsl-tamil-para">
+                  மேற்கண்ட வங்கிக் கணக்குகளை ஆய்வு செய்தல் மற்றும் தணிக்கைப் பணிகளுக்காக,{' '}
+                  <strong>{periodFromDisplay}</strong> முதல் <strong>{periodToDisplay}</strong> வரையிலான காலத்திற்கான முழுமையான வங்கி கணக்கு அறிக்கைகளை (Bank Statements) வழங்குமாறு கனிவுடன் கேட்டுக்கொள்கிறோம்.
+                </p>
+
+                {/* Email Delivery Paragraph */}
+                <p className="bsl-tamil-para">
+                  மேலும், மேற்கண்ட வங்கிக் கணக்கு அறிக்கைகளை எங்களின் மின்னஞ்சல் முகவரியான{' '}
+                  <strong className="bsl-tamil-email">{emailId || '—'}</strong> என்ற மின்னஞ்சல் முகவரிக்கு அனுப்பி வைக்குமாறு அன்புடன் கேட்டுக்கொள்கிறோம்.
+                </p>
+
+                {/* Bottom-Right Official Signature Block */}
+                <div className="bsl-tamil-signature">
+                  {signatureLines.map((line, i) => (
+                    <div key={i}>{line}</div>
+                  ))}
+                </div>
               </div>
-
-              <div className="bsl-to-col">
-                <div className="bsl-section-label">To:</div>
-                <div className="bsl-name-bold">{formData.toRecipient}</div>
-                <div>{formData.bankName}</div>
-                <div>{formData.branchName}</div>
-              </div>
             </div>
-
-            {/* Reference No & Date Line */}
-            <div className="bsl-ref-date-row">
-              <u>R. No.: {formData.refNo}</u>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<u>Date: {formData.letterDate}</u>
-            </div>
-
-            {/* Salutation */}
-            <div className="bsl-salutation">
-              Sir/Madam,
-            </div>
-
-            {/* Subject & Reference Block */}
-            <div className="bsl-subject-block">
-              <div className="bsl-subject-text">
-                Sub: Request for Bank Account Statement for the period from {formData.periodFrom} to {formData.periodTo} – {formData.accountType} No. {formData.accountNumber} – Regarding.
-              </div>
-              <div className="bsl-ref-text">
-                Ref: Account No. {formData.accountNumber}
-              </div>
-              <div className="bsl-stars">
-                ************************************
-              </div>
-            </div>
-
-            {/* Body Paragraph 1 */}
-            <div className="bsl-body-p">
-              I request you to kindly furnish the Bank Account Statement of the following Government Hospital General Bank Account for the period from {formData.periodFrom} to {formData.periodTo} for official verification and reconciliation of Government accounts.
-            </div>
-
-            {/* Account Details Box */}
-            <table className="bsl-details-table">
-              <tbody>
-                <tr>
-                  <td className="bsl-td-label">Account Name</td>
-                  <td className="bsl-td-value">{formData.accountName}</td>
-                </tr>
-                <tr>
-                  <td className="bsl-td-label">Account No.</td>
-                  <td className="bsl-td-value">{formData.accountNumber}</td>
-                </tr>
-                <tr>
-                  <td className="bsl-td-label">Statement Period</td>
-                  <td className="bsl-td-value">{formData.periodFrom} to {formData.periodTo}</td>
-                </tr>
-              </tbody>
-            </table>
-
-            {/* Body Paragraph 2 */}
-            <div className="bsl-body-p-noindent">
-              The statement may kindly include all transactions, opening balance and closing balance, duly authenticated by the bank, and may be sent to {formData.email}.
-            </div>
-            <div className="bsl-body-p-noindent">
-              Kindly take necessary action at the earliest.
-            </div>
-
-            {/* Signature Block */}
-            <div className="bsl-signature-block">
-              <div className="bsl-sig-designation">{formData.fromDesignation}</div>
-              <div className="bsl-sig-hospital">{formData.fromHospital}</div>
-            </div>
-
           </div>
         </div>
+
+        {/* Bottom: Saved Records Table in PostgreSQL DB MASTER */}
+        <div className="bsl-db-card no-print">
+          <div className="bsl-db-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Database size={18} color="#0e4b8a" />
+              <span>DB MASTER – Saved Bank Statement Letters ({savedRecords.length})</span>
+            </div>
+            <button type="button" onClick={fetchDbMasterRecords} className="bsl-refresh-btn" disabled={loadingRecords}>
+              <RefreshCw size={14} className={loadingRecords ? 'bsl-spin' : ''} />
+              Refresh DB Master
+            </button>
+          </div>
+
+          {savedRecords.length === 0 ? (
+            <div className="bsl-db-empty">
+              இதுவரை எந்தக் கடிதமும் DB Master-ல் சேமிக்கப்படவில்லை. மேலே உள்ள <strong>Save (DB Master)</strong> பட்டனை அழுத்தி நிரந்தரமாகச் சேமிக்கவும்.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="bsl-db-table">
+                <thead>
+                  <tr>
+                    <th>Sl. No.</th>
+                    <th>Letter No.</th>
+                    <th>Letter Date</th>
+                    <th>Statement Period</th>
+                    <th>Accounts</th>
+                    <th>Email ID</th>
+                    <th>DB / Email Status</th>
+                    <th style={{ textAlign: 'center' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {savedRecords.map((rec, idx) => (
+                    <tr key={rec.id} className={editingLetterId === rec.id ? 'bsl-db-row-active' : ''}>
+                      <td style={{ textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
+                      <td style={{ fontWeight: 800, color: '#0e4b8a' }}>{rec.letterNo || `BSL-${rec.id}`}</td>
+                      <td>{rec.letterDate}</td>
+                      <td>{rec.periodFrom} முதல் {rec.periodTo}</td>
+                      <td style={{ textAlign: 'center', fontWeight: 700 }}>
+                        {Array.isArray(rec.bankAccounts) ? rec.bankAccounts.length : 0} Accounts
+                      </td>
+                      <td>{rec.emailId}</td>
+                      <td>
+                        <span className="bsl-db-status-pill">
+                          {rec.emailSentStatus || 'Saved in DB Master'}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleLoadRecord(rec)}
+                          className="bsl-tbl-btn bsl-tbl-view"
+                          title="Load into Input Form & Preview"
+                        >
+                          <Eye size={13} /> Load / View
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecord(rec)}
+                          className="bsl-tbl-btn bsl-tbl-del"
+                          title="Delete from DB Master"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Send Email Modal (Sends Generated A4 Tamil PDF as Attachment) */}
+      {emailModalOpen && (
+        <div className="bsl-modal-backdrop no-print" onClick={() => setEmailModalOpen(false)}>
+          <div className="bsl-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="bsl-modal-head">
+              <span>✉️ Send Bank Statement Letter (PDF Attached)</span>
+              <button type="button" onClick={() => setEmailModalOpen(false)} className="bsl-modal-close">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="bsl-modal-body">
+              <div className="bsl-modal-field">
+                <label>பெறும் மின்னஞ்சல் முகவரி (Recipient / Bank Manager Email) *</label>
+                <input
+                  type="email"
+                  value={bankEmail || emailId}
+                  onChange={(e) => setBankEmail(e.target.value)}
+                  placeholder="sbi.branch@sbi.co.in or viruthachalamgh@gmail.com"
+                  className="bsl-modal-input"
+                />
+              </div>
+              <div className="bsl-modal-info">
+                <div>• Attachment: <strong>Bank_Statement_Letter_{letterDateDisplay.replace(/\//g, '-')}.pdf</strong> (A4 தமிழ் கடிதம்)</div>
+                <div>• Statement Period: <strong>{periodFromDisplay} முதல் {periodToDisplay}</strong></div>
+                <div>• Accounts Included: <strong>{bankAccounts.length} Accounts</strong></div>
+                <div>• அனுப்பியவுடன் <strong>DB Master</strong>-ல் நிரந்தரமாகப் பதிவாகும்.</div>
+              </div>
+              <div className="bsl-modal-actions">
+                <button
+                  type="button"
+                  onClick={() => setEmailModalOpen(false)}
+                  className="bsl-btn"
+                  disabled={sendingEmail}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSendEmailWithPdf}
+                  disabled={sendingEmail}
+                  className="bsl-btn bsl-btn-email"
+                >
+                  <Send size={15} />
+                  {sendingEmail ? 'Sending PDF Email...' : 'Send Email Now (PDF)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

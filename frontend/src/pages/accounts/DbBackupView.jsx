@@ -42,6 +42,7 @@ export default function DbBackupView() {
   const [transactions, setTransactions] = useState([]);
   const [dueSheets, setDueSheets] = useState([]);
   const [ledgers, setLedgers] = useState([]);
+  const [bankStatementLetters, setBankStatementLetters] = useState([]);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
   const [lastBackupTime, setLastBackupTime] = useState(null);
 
@@ -56,10 +57,11 @@ export default function DbBackupView() {
         'Cache-Control': 'no-cache'
       };
 
-      const [txRes, dueRes, ledgersRes] = await Promise.all([
+      const [txRes, dueRes, ledgersRes, bslRes] = await Promise.all([
         fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=2099-12-31&_t=${Date.now()}`, { headers }),
         fetch(`${API_BASE_URL}/api/accounts/duesheet?startDate=2000-01-01&endDate=2099-12-31&_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/accounts/ledgers?_t=${Date.now()}`, { headers }).catch(() => null)
+        fetch(`${API_BASE_URL}/api/accounts/ledgers?_t=${Date.now()}`, { headers }).catch(() => null),
+        fetch(`/api/tenders-sql?route=bank-statement-letters&_t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' } }).catch(() => null)
       ]);
 
       if (txRes && txRes.ok) {
@@ -75,6 +77,11 @@ export default function DbBackupView() {
       if (ledgersRes && ledgersRes.ok) {
         const lData = await ledgersRes.json();
         if (Array.isArray(lData)) setLedgers(lData);
+      }
+
+      if (bslRes && bslRes.ok) {
+        const bslData = await bslRes.json();
+        if (bslData?.success && Array.isArray(bslData.letters)) setBankStatementLetters(bslData.letters);
       }
     } catch (err) {
       console.error('Error fetching database records for backup:', err);
@@ -158,9 +165,15 @@ export default function DbBackupView() {
         sql += `INSERT INTO due_sheet (id, entry_date, details, cheque_no, cheque_date, expenditure_amount, adjusted_bill_details, adjusted_amount, balance, status, due_sheet_no, received_payment, invoice_status, reference_type, reference_number, transfer_mode, amount_received_from, remarks) VALUES (${id}, ${entryDate}, ${details}, ${chequeNo}, ${chequeDate}, ${expAmt.toFixed(2)}, ${adjDetails}, ${adjAmt.toFixed(2)}, ${bal.toFixed(2)}, ${status}, ${dueSheetNo}, ${recPay}, ${invStatus}, ${refType}, ${refNum}, ${transferMode}, ${amountRec.toFixed(2)}, ${remarks});\n`;
       });
 
+      sql += `\n-- 3. DB Master Bank Statement Letters\n`;
+      bankStatementLetters.forEach((b) => {
+        const esc = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
+        sql += `INSERT INTO db_master_bank_statement_letters (id, letter_no, sender_address, recipient_address, letter_date, period_from, period_to, bank_accounts_json, email_id, bank_email, email_sent_status) VALUES (${Number(b.id) || 'NULL'}, ${esc(b.letterNo)}, ${esc(b.senderAddress)}, ${esc(b.recipientAddress)}, ${esc(b.letterDate)}, ${esc(b.periodFrom)}, ${esc(b.periodTo)}, ${esc(JSON.stringify(b.bankAccounts || []))}, ${esc(b.emailId)}, ${esc(b.bankEmail)}, ${esc(b.emailSentStatus)});\n`;
+      });
+
       const blob = new Blob([sql], { type: 'text/sql;charset=utf-8' });
       triggerDownload(blob, `GHVDM_Accounts_Backup_${timestamp}.sql`);
-      setStatusMsg({ type: 'success', text: `SQL Backup downloaded successfully (${transactions.length} transactions, ${dueSheets.length} due sheet records).` });
+      setStatusMsg({ type: 'success', text: `SQL Backup downloaded successfully (${transactions.length} transactions, ${dueSheets.length} due sheet, ${bankStatementLetters.length} bank letters).` });
     } catch (err) {
       console.error('Error generating SQL backup:', err);
       setStatusMsg({ type: 'error', text: 'Error generating SQL backup file.' });
@@ -183,11 +196,13 @@ export default function DbBackupView() {
         metadata: {
           totalTransactions: transactions.length,
           totalDueSheet: dueSheets.length,
-          totalLedgers: ledgers.length
+          totalLedgers: ledgers.length,
+          totalBankStatementLetters: bankStatementLetters.length
         },
         ledgers: ledgers,
         transactions: transactions,
-        dueSheet: dueSheets
+        dueSheet: dueSheets,
+        bankStatementLetters: bankStatementLetters
       };
 
       const jsonStr = JSON.stringify(payload, null, 2);

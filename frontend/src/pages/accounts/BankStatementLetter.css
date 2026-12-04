@@ -1,35 +1,42 @@
-/* Bank Statement Letter Stylesheet */
+/* Bank Statement Letter Split-Screen + A4 Tamil Letter Stylesheet */
 
 .bsl-container {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  background-color: #f1f5f9;
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  overflow: hidden;
+  height: 100%;
+  min-height: 100vh;
+  background-color: #eef2f7;
+  font-family: 'Noto Sans Tamil', 'Nirmala UI', 'Segoe UI', Arial, sans-serif;
 }
 
 /* Top Toolbar */
 .bsl-toolbar {
-  background-color: #ffffff;
-  border-bottom: 2px solid #0e4b8a;
-  padding: 0.75rem 1.5rem;
+  background: linear-gradient(90deg, #0b3558 0%, #1d4ed8 100%);
+  color: #ffffff;
+  padding: 0.75rem 1.25rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 1rem;
-  z-index: 50;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+  gap: 0.75rem;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.18);
+  z-index: 30;
 }
 
 .bsl-toolbar-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-size: 16px;
-  font-weight: 700;
-  color: #0e4b8a;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.bsl-toolbar-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #dbeafe;
+  margin-top: 2px;
 }
 
 .bsl-toolbar-actions {
@@ -43,38 +50,37 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
-  border-radius: 4px;
-  border: 1px solid #cbd5e1;
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1.5px solid #cbd5e1;
   background-color: #ffffff;
-  color: #1e293b;
+  color: #0f172a;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 800;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.15s ease;
 }
 
-.bsl-btn:hover {
-  background-color: #f8fafc;
-  color: #0f172a;
+.bsl-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.16);
+}
+
+.bsl-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.bsl-btn-save {
+  background-color: #16a34a;
+  color: #ffffff;
+  border-color: #15803d;
 }
 
 .bsl-btn-primary {
-  background-color: #0e4b8a;
+  background-color: #0284c7;
   color: #ffffff;
-  border-color: #0e4b8a;
-}
-.bsl-btn-primary:hover {
-  background-color: #0a3a6b;
-}
-
-.bsl-btn-word {
-  background-color: #2b579a;
-  color: #ffffff;
-  border-color: #1e3f70;
-}
-.bsl-btn-word:hover {
-  background-color: #1e3f70;
+  border-color: #0369a1;
 }
 
 .bsl-btn-pdf {
@@ -82,264 +88,712 @@
   color: #ffffff;
   border-color: #b91c1c;
 }
-.bsl-btn-pdf:hover {
-  background-color: #b91c1c;
+
+.bsl-btn-email {
+  background-color: #7c3aed;
+  color: #ffffff;
+  border-color: #6d28d9;
 }
 
-/* Scroll Area */
-.bsl-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding: 1.5rem;
-}
-
-/* Quick Edit Panel (Collapsible / Top) */
-.bsl-edit-panel {
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  padding: 16px 20px;
-  max-width: 900px;
-  margin: 0 auto 20px auto;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-}
-
-.bsl-edit-panel h4 {
-  margin: 0 0 12px 0;
-  color: #0e4b8a;
-  font-size: 14px;
+/* Workflow Strip */
+.bsl-workflow-strip {
+  background-color: #ffffff;
+  border-bottom: 1.5px solid #cbd5e1;
+  padding: 0.45rem 1.25rem;
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
-.bsl-edit-grid {
+.bsl-wf-pill {
+  background-color: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.bsl-wf-arrow {
+  color: #dc2626;
+  font-weight: 900;
+  font-size: 13px;
+}
+
+/* Status Banner */
+.bsl-status-banner {
+  margin: 0.75rem 1.25rem 0;
+  padding: 0.65rem 1rem;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bsl-status-success {
+  background-color: #dcfce7;
+  color: #14532d;
+  border: 1.5px solid #22c55e;
+}
+
+.bsl-status-error {
+  background-color: #fee2e2;
+  color: #991b1b;
+  border: 1.5px solid #ef4444;
+}
+
+.bsl-status-info {
+  background-color: #dbeafe;
+  color: #1e3a8a;
+  border: 1.5px solid #3b82f6;
+}
+
+.bsl-status-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Scroll & Split Layout */
+.bsl-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 1.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.bsl-split-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(420px, 1fr) minmax(520px, 1.18fr);
+  gap: 1.25rem;
+  align-items: start;
 }
 
-.bsl-field {
+@media (max-width: 1180px) {
+  .bsl-split-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* LEFT INPUT FORM */
+.bsl-form-card {
+  background-color: #ffffff;
+  border: 2px solid #0e4b8a;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+
+.bsl-form-header {
+  background: linear-gradient(90deg, #dbeafe 0%, #eff6ff 100%);
+  border-bottom: 2px solid #93c5fd;
+  padding: 0.7rem 1rem;
+  font-weight: 900;
+  font-size: 15px;
+  color: #0b3558;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bsl-ref-chip {
+  background-color: #0e4b8a;
+  color: #ffffff;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bsl-form-body {
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.bsl-input-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.bsl-field label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #475569;
+.bsl-input-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
 }
 
-.bsl-field input, .bsl-field select {
-  padding: 6px 10px;
+.bsl-req {
+  color: #dc2626;
+}
+
+.bsl-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1.5px solid #94a3b8;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.45;
+  resize: vertical;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.bsl-textarea:focus {
+  outline: none;
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.16);
+}
+
+.bsl-date-flex,
+.bsl-period-flex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bsl-date-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: #f8fafc;
+  border: 1.5px solid #94a3b8;
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+
+.bsl-date-icon {
+  color: #0e4b8a;
+}
+
+.bsl-date-input {
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  outline: none;
+  cursor: pointer;
+}
+
+.bsl-date-dmy-badge {
+  background-color: #dbeafe;
+  color: #1e3a8a;
+  border: 1px solid #93c5fd;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.bsl-period-sep {
+  font-weight: 900;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.bsl-period-preview-hint {
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 600;
+}
+
+/* Bank Accounts Table inside Input Form */
+.bsl-accounts-section {
+  background-color: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 0.65rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bsl-accounts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 900;
+  color: #0b3558;
+}
+
+.bsl-add-acc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: #16a34a;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bsl-acc-input-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background-color: #ffffff;
+}
+
+.bsl-acc-input-table th {
+  background-color: #0b3558;
+  color: #ffffff;
+  padding: 6px 8px;
+  font-weight: 800;
+  text-align: left;
+  border: 1px solid #475569;
+}
+
+.bsl-acc-input-table td {
+  padding: 4px 5px;
+  border: 1px solid #cbd5e1;
+}
+
+.bsl-cell-input {
+  width: 100%;
+  padding: 5px 7px;
   border: 1px solid #cbd5e1;
   border-radius: 4px;
   font-size: 12.5px;
+  font-weight: 700;
   color: #0f172a;
+  box-sizing: border-box;
+}
+
+.bsl-cell-input:focus {
   outline: none;
+  border-color: #1d4ed8;
+  background-color: #eff6ff;
 }
 
-.bsl-field input:focus, .bsl-field select:focus {
-  border-color: #0e4b8a;
+.bsl-mono {
+  font-family: Consolas, 'Courier New', monospace;
+  letter-spacing: 0.4px;
 }
 
-/* =========================================================
-   A4 Government Office Style Letter Sheet
-   ========================================================= */
-.bsl-a4-sheet {
-  background: #ffffff;
-  width: 210mm;
-  min-height: 297mm;
-  margin: 0 auto 40px auto;
-  padding: 18mm 20mm;
-  box-sizing: border-box;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  border-radius: 2px;
-  font-family: 'Times New Roman', Times, serif;
-  color: #000000;
-  line-height: 1.45;
+.bsl-del-row-btn {
+  background-color: #fee2e2;
+  color: #dc2626;
+  border: 1px solid #fca5a5;
+  border-radius: 5px;
+  padding: 4px 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bsl-email-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid #94a3b8;
+  border-radius: 7px;
+  padding: 6px 10px;
+  background-color: #ffffff;
+}
+
+.bsl-email-input {
+  flex: 1;
+  border: none;
+  outline: none;
   font-size: 13.5px;
-  position: relative;
+  font-weight: 700;
+  color: #0f172a;
 }
 
-/* Outer Border of the Letter (Matching Image 1) */
-.bsl-letter-border {
-  border: 2px solid #0e4b8a;
-  padding: 14mm 16mm;
-  min-height: calc(297mm - 36mm);
-  box-sizing: border-box;
+.bsl-form-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.bsl-form-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: none;
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.bsl-fbtn-save {
+  background-color: #16a34a;
+}
+
+.bsl-fbtn-print {
+  background-color: #0284c7;
+}
+
+.bsl-fbtn-email {
+  background-color: #7c3aed;
+}
+
+.bsl-fbtn-cancel {
+  background-color: #dc2626;
+}
+
+/* RIGHT: LIVE A4 TAMIL LETTER PREVIEW */
+.bsl-preview-wrapper {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
-/* 1. Header Title */
-.bsl-header-center {
-  text-align: center;
-  margin-bottom: 12px;
-}
-
-.bsl-hospital-name {
-  font-size: 19px;
+.bsl-preview-badge {
+  align-self: stretch;
+  background-color: #ffffff;
+  border: 1.5px solid #93c5fd;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
   font-weight: 800;
   color: #0e4b8a;
-  letter-spacing: 0.5px;
-  margin: 0 0 3px 0;
-  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.bsl-sub-official {
-  font-size: 11px;
-  font-weight: 700;
-  color: #334155;
-  letter-spacing: 1.2px;
-  margin: 0;
-  text-transform: uppercase;
+.bsl-a4-tamil-sheet {
+  width: 100%;
+  max-width: 210mm;
+  min-height: 270mm;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  padding: 16mm 16mm;
+  box-sizing: border-box;
+  font-family: 'Noto Sans Tamil', 'Nirmala UI', 'Latha', sans-serif;
+  color: #0f172a;
 }
 
-/* 2. From & To Dotted Box */
-.bsl-from-to-box {
-  border: 1px dashed #64748b;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 8px 12px;
-  margin-bottom: 14px;
+.bsl-tamil-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 236mm;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.bsl-tamil-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
   gap: 16px;
 }
 
-.bsl-from-col, .bsl-to-col {
-  font-size: 13px;
-  line-height: 1.35;
+.bsl-tamil-addr-block {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 6px;
+  align-items: start;
 }
 
-.bsl-section-label {
+.bsl-tamil-label {
   font-weight: 800;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.bsl-tamil-lines {
   font-size: 13.5px;
-  margin-bottom: 2px;
-  text-decoration: underline;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
-.bsl-name-bold {
-  font-weight: 800;
+.bsl-tamil-date-box {
   font-size: 13.5px;
+  white-space: nowrap;
+  color: #0f172a;
 }
 
-/* 3. Reference No & Date Line */
-.bsl-ref-date-row {
-  text-align: center;
-  font-size: 13.5px;
-  font-weight: 800;
-  margin: 10px 0 14px 0;
-  word-spacing: 2px;
+.bsl-tamil-subject-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 6px;
+  margin-top: 16px;
+  margin-bottom: 14px;
+  align-items: start;
 }
 
-.bsl-ref-date-row u {
-  text-decoration: underline;
-}
-
-/* 4. Salutation */
-.bsl-salutation {
-  font-weight: 800;
-  font-size: 13.5px;
-  margin-bottom: 10px;
-}
-
-/* 5. Subject & Reference */
-.bsl-subject-block {
-  margin: 0 auto 12px auto;
-  max-width: 95%;
-  text-align: left;
-}
-
-.bsl-subject-text {
-  font-weight: 800;
-  color: #0e4b8a;
-  font-size: 13.5px;
-  line-height: 1.4;
-  margin-bottom: 6px;
-}
-
-.bsl-ref-text {
-  font-weight: 800;
-  color: #0e4b8a;
-  font-size: 13px;
-  margin-bottom: 4px;
-}
-
-.bsl-stars {
-  letter-spacing: 2px;
-  color: #0e4b8a;
+.bsl-tamil-subject-text {
   font-weight: 700;
-  font-size: 12px;
-  margin-bottom: 10px;
-}
-
-/* 6. Body Paragraphs */
-.bsl-body-p {
-  text-align: justify;
-  margin-bottom: 12px;
   font-size: 13.5px;
-  line-height: 1.5;
-  text-indent: 25px;
-}
-
-.bsl-body-p-noindent {
+  line-height: 1.55;
   text-align: justify;
-  margin-bottom: 12px;
-  font-size: 13.5px;
-  line-height: 1.5;
 }
 
-/* 7. Account Details Table */
-.bsl-details-table {
+.bsl-tamil-para {
+  margin: 0 0 12px 0;
+  text-indent: 34px;
+  text-align: justify;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+.bsl-tamil-accounts-table {
   width: 100%;
   border-collapse: collapse;
-  margin: 10px 0 14px 0;
+  margin: 6px 0 14px 0;
   font-size: 13px;
-  border: 1.5px solid #0e4b8a;
 }
 
-.bsl-details-table td {
-  padding: 6px 12px;
-  border: 1px solid #0e4b8a;
-  vertical-align: middle;
-}
-
-.bsl-td-label {
+.bsl-tamil-accounts-table th {
+  background-color: #f1f5f9;
+  color: #0f172a;
   font-weight: 800;
+  border: 1.5px solid #334155;
+  padding: 7px 10px;
+  text-align: center;
+}
+
+.bsl-tamil-accounts-table td {
+  border: 1px solid #334155;
+  padding: 6px 10px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.bsl-tamil-email {
   color: #0e4b8a;
-  background-color: #e0f2fe;
-  width: 32%;
+  text-decoration: underline;
 }
 
-.bsl-td-value {
-  color: #000000;
-  font-weight: 500;
-}
-
-/* 8. Signature Block */
-.bsl-signature-block {
+.bsl-tamil-signature {
   margin-top: auto;
-  padding-top: 25px;
-  text-align: right;
-  line-height: 1.4;
-}
-
-.bsl-sig-designation {
+  padding-top: 28px;
+  text-align: center;
+  align-self: flex-end;
+  min-width: 260px;
   font-weight: 800;
   font-size: 13.5px;
+  line-height: 1.5;
 }
 
-.bsl-sig-hospital {
+/* DB MASTER SAVED RECORDS CARD */
+.bsl-db-card {
+  background-color: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.bsl-db-header {
+  background-color: #f8fafc;
+  border-bottom: 1.5px solid #cbd5e1;
+  padding: 0.7rem 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 900;
+  font-size: 14.5px;
+  color: #0f172a;
+}
+
+.bsl-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bsl-spin {
+  animation: bsl-rotate 1s linear infinite;
+}
+
+@keyframes bsl-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.bsl-db-empty {
+  padding: 1.25rem;
+  text-align: center;
+  font-size: 13.5px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.bsl-db-table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 13px;
+}
+
+.bsl-db-table th {
+  background-color: #0b3558;
+  color: #ffffff;
+  padding: 8px 10px;
+  text-align: left;
+  font-weight: 800;
+}
+
+.bsl-db-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #0f172a;
+}
+
+.bsl-db-row-active {
+  background-color: #fef9c3;
+}
+
+.bsl-db-status-pill {
+  background-color: #dcfce7;
+  color: #14532d;
+  border: 1px solid #86efac;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.bsl-tbl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  margin: 0 3px;
+}
+
+.bsl-tbl-view {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.bsl-tbl-del {
+  background-color: #fee2e2;
+  color: #dc2626;
+  border: 1px solid #fca5a5;
+}
+
+/* Email Modal */
+.bsl-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  background-color: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.bsl-modal-box {
+  background-color: #ffffff;
+  border: 2px solid #0e4b8a;
+  border-radius: 14px;
+  max-width: 500px;
+  width: 100%;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35);
+}
+
+.bsl-modal-head {
+  background: linear-gradient(90deg, #0b3558 0%, #7c3aed 100%);
+  color: #ffffff;
+  padding: 0.85rem 1.15rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 900;
+  font-size: 15px;
+}
+
+.bsl-modal-close {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+
+.bsl-modal-body {
+  padding: 1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.bsl-modal-field label {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 5px;
+}
+
+.bsl-modal-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1.5px solid #1d4ed8;
+  border-radius: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+
+.bsl-modal-info {
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0.7rem 0.9rem;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #334155;
+}
+
+.bsl-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* =========================================================
-   Print Styles (A4 Portrait with Exact Colors & Borders)
+   Print Styles (A4 Portrait Tamil Letter Only)
    ========================================================= */
 @page {
   size: A4 portrait;
-  margin: 10mm;
+  margin: 12mm;
 }
 
 @media print {
@@ -349,51 +803,33 @@
     padding: 0 !important;
   }
 
-  .bsl-toolbar,
-  .bsl-edit-panel,
-  .no-print {
+  .no-print,
+  .accounts-sidebar {
     display: none !important;
   }
 
-  .bsl-container {
+  .accounts-dashboard-container,
+  .accounts-main-content,
+  .bsl-container,
+  .bsl-scroll,
+  .bsl-split-layout,
+  .bsl-preview-wrapper {
+    display: block !important;
+    width: 100% !important;
     height: auto !important;
     overflow: visible !important;
-    background-color: transparent !important;
-  }
-
-  .bsl-scroll {
-    overflow: visible !important;
-    padding: 0 !important;
-  }
-
-  .bsl-a4-sheet {
-    box-shadow: none !important;
     margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .bsl-a4-tamil-sheet {
+    box-shadow: none !important;
+    border: none !important;
     width: 100% !important;
+    max-width: none !important;
     min-height: auto !important;
-  }
-
-  .bsl-letter-border {
-    border: 2px solid #0e4b8a !important;
-    padding: 10mm 12mm !important;
-    min-height: 265mm !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  .bsl-hospital-name,
-  .bsl-subject-text,
-  .bsl-ref-text,
-  .bsl-td-label {
-    color: #0e4b8a !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  .bsl-td-label {
-    background-color: #e0f2fe !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+    padding: 6mm 8mm !important;
+    margin: 0 !important;
   }
 }
