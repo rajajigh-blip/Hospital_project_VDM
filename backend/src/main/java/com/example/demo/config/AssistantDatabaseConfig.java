@@ -118,9 +118,9 @@ public class AssistantDatabaseConfig {
     public String getDatabaseName(String assistantType) {
         String cleanType = (assistantType != null && assistantType.toUpperCase().contains("B1")) ? "B1" : "CMCHIS";
         if ("B1".equals(cleanType)) {
-            return b1DedicatedDbActive ? "b1_assistant1_db" : "hospital_db_ktyo (b1_storage)";
+            return b1DedicatedDbActive ? "b1_assistant1_db" : "hospital_project_vdm (b1_storage)";
         } else {
-            return cmchisDedicatedDbActive ? "cmchis_assistant4_db" : "hospital_db_ktyo (cmchis_storage)";
+            return cmchisDedicatedDbActive ? "cmchis_assistant4_db" : "hospital_project_vdm (cmchis_storage)";
         }
     }
 }

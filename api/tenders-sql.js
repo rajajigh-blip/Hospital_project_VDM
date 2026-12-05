@@ -5,7 +5,7 @@ const { Pool } = pg;
 const RAW_DATABASE_URL =
   process.env.DATABASE_URL ||
   process.env.SPRING_DATASOURCE_URL?.replace(/^jdbc:/, '') ||
-  'postgresql://hospital_db_ktyo_user:QfNsJRoVnxJ0HnHyZiMWXN7PWyX6m3je@dpg-d7hstjt8nd3s73892vm0-a.oregon-postgres.render.com:5432/hospital_db_ktyo';
+  'postgresql://hospital_project_vdm_user:qvUVR9miapMAn3W7d89Uzb702bYzm1dm@dpg-dc9rppojo6nc739dj06g-a.oregon-postgres.render.com:5432/hospital_project_vdm';
 
 // Strip sslmode query parameter so pg Pool's ssl: { rejectUnauthorized: false } is never overridden
 const DATABASE_URL = RAW_DATABASE_URL.replace(/([?&])sslmode=[^&]*(&|$)/gi, (match, p1, p2) =>
