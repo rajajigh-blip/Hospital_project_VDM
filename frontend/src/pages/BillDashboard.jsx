@@ -1144,6 +1144,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleBulkForward = async (explicitTarget = null) => {
+    if (bulkForwarding) return;
     if (selectedBills.size === 0) return;
     const effectiveRoute = (typeof explicitTarget === 'string' && explicitTarget) ? explicitTarget : bulkStockOfficer;
     if (!effectiveRoute) {
@@ -1154,6 +1155,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setBulkStockOfficer(explicitTarget);
     }
 
+    const destinationScopeKey = effectiveRoute === 'CMCHIS' ? 'CMCHIS' : 'B1';
     setBulkForwarding(true);
     const selectedIdsArr = Array.from(selectedBills);
     const forwardedIdsRaw = new Set(selectedIdsArr.map(String));
@@ -1173,9 +1175,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-    // Requirement 6C: Forward Validation — Company Code + Invoice / Voucher Number Duplicate Check
-    // Block ONLY duplicate bills; allow valid bills to be forwarded.
+    // Condition 2: Independent Destination LIVE Screen Duplicate Check (B1 checks ONLY B1 LIVE Pending+Paid; CMCHIS checks ONLY CMCHIS LIVE Pending+Paid)
     const latestScope = await fetchLiveScopeBills();
+    const destinationScopeList = (latestScope || []).filter(sb => {
+      const sc = String(sb?.dashboardScope || '').toUpperCase();
+      return destinationScopeKey === 'CMCHIS' ? (sc === 'CMCHIS' || sc === 'A4') : (sc === 'B1' || sc === 'A1');
+    });
     const blockedDuplicates = [];
     const validBillsToForward = [];
     const batchSeenKeySet = new Set();
@@ -1205,22 +1210,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         continue;
       }
 
-      const dupScopeMatch = normInv ? (latestScope || []).find(sb => {
+      const dupScopeMatch = normInv ? destinationScopeList.find(sb => {
         const sbComp = resolveCompanyMasterForBill(sb);
         const sbCode = normalizeCompanyCodeKey(sb.companyCode || sbComp.companyCode);
         const sbInv = normalizeInvForDup(sb.invoiceNo || sb.voucherNo);
         if (!sbInv || sbInv !== normInv) return false;
-        // Step 1: Company Code match (primary)
+        // Strict Company Code + Invoice Number key
         if (normCode && sbCode) {
           return normCode === sbCode;
         }
-        // Fallback only if legacy record has no company code
         const sbNameNorm = normalizeCompForDup(sb.companyName || sbComp.companyName);
         return Boolean(normComp && sbNameNorm && normComp === sbNameNorm);
       }) : null;
 
       if (dupScopeMatch) {
-        const scopeLabel = dupScopeMatch.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
+        const scopeLabel = destinationScopeKey === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
         blockedDuplicates.push({
           bill: enrichedBill,
           reason: `Already exists in ${scopeLabel} [${dupScopeMatch.currentStatus || 'Pending'}] (${dupScopeMatch.billRegisterNo || 'Existing'}) — Company Code: ${enrichedBill.companyCode || 'N/A'}, Invoice: ${enrichedBill.invoiceNo}`
@@ -1240,50 +1244,92 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-    const selectedBillObjs = validBillsToForward;
-    const forwardedIds = new Set(selectedBillObjs.map(b => String(b.id)));
-    const numericIds = selectedBillObjs.map(b => Number(b.id)).filter(n => !isNaN(n) && n > 0);
-    const selectedRegNos = selectedBillObjs.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
+    const candidateValidObjs = validBillsToForward;
+    const numericIds = candidateValidObjs.map(b => Number(b.id)).filter(n => !isNaN(n) && n > 0);
+    const candidateRegNos = candidateValidObjs.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
 
     const targetAssistant = effectiveRoute === 'CMCHIS' ? 'CMCHIS' : 'A1';
     const targetTableKey = targetAssistant === 'CMCHIS' ? 'A4' : 'A1';
     const otherTableKey = targetTableKey === 'A1' ? 'A4' : 'A1';
     const targetDisplayName = targetAssistant === 'CMCHIS' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
     const nowIso = new Date().toISOString();
-    const forwardedCount = selectedBillObjs.length || selectedIdsArr.length;
-    const forwardedRegUpperSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
+    const requestId = `REQ_FWD_${targetTableKey}_${Date.now()}_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const transactionId = `TXN_FWD_${targetTableKey}_${Date.now()}_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
     try {
       let backendOk = false;
+      let directSyncJson = null;
 
-      // 0. Direct PostgreSQL atomic transaction sync (/api/bills-workflow-sync) — updates status, inserts into A1/A4, and logs Audit Trail without deleting master records
-      try {
-        const directSyncRes = await fetch('/api/bills-workflow-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'FORWARD',
-            ids: numericIds,
-            regNos: selectedRegNos,
-            targetStage: targetTableKey,
-            forwardedBy: 'Billing Entry Staff',
-            receivedBy: targetDisplayName,
-            bills: selectedBillObjs
-          })
+      // 0. Authoritative Server-Side Atomic Forwarding (/api/bills-workflow-sync):
+      //    Validates destination LIVE Pending+Paid (Company Code + Invoice No), inserts into destination FIRST,
+      //    retains permanent DB Master record untouched, and logs separate forwarding audit.
+      const directSyncRes = await fetch('/api/bills-workflow-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'FORWARD',
+          requestId,
+          transactionId,
+          ids: numericIds,
+          regNos: candidateRegNos,
+          targetStage: targetTableKey,
+          forwardedBy: 'Billing Entry Staff',
+          receivedBy: targetDisplayName,
+          bills: candidateValidObjs
+        })
+      });
+      directSyncJson = await directSyncRes.json().catch(() => ({}));
+      if (!directSyncRes.ok || directSyncJson?.success === false) {
+        // Condition 3 Rule 6: If forwarding fails, bill MUST remain in New Bill Details!
+        setError(directSyncJson?.message || `Forward failed (HTTP ${directSyncRes.status}). Bills retained safely in New Bill Details.`);
+        alert(`⚠️ Forward Failed — Bills were NOT removed from New Bill Details.\n\n${directSyncJson?.message || `HTTP ${directSyncRes.status}`}`);
+        return;
+      }
+      backendOk = true;
+
+      // Merge any server-side duplicate rejections (concurrency / live DB check)
+      if (Array.isArray(directSyncJson?.blockedDuplicates) && directSyncJson.blockedDuplicates.length > 0) {
+        directSyncJson.blockedDuplicates.forEach(sd => {
+          blockedDuplicates.push({
+            bill: {
+              billRegisterNo: sd.billRegisterNo,
+              invoiceNo: sd.invoiceNo,
+              companyCode: sd.companyCode,
+              companyName: sd.companyName
+            },
+            reason: sd.reason || `Duplicate Invoice in ${targetDisplayName}`
+          });
         });
-        if (directSyncRes.ok) {
-          backendOk = true;
-        }
-      } catch (e) {
-        console.warn('Direct SQL workflow sync fallback:', e);
       }
 
-      // 1. Non-blocking background sync to legacy backend (prevents 108-request UI freeze!)
+      const confirmedRegUpperSet = Array.isArray(directSyncJson?.forwardedRegNos)
+        ? new Set(directSyncJson.forwardedRegNos.map(r => String(r || '').trim().toUpperCase()).filter(Boolean))
+        : new Set(candidateRegNos.map(r => r.toUpperCase()));
+
+      const selectedBillObjs = candidateValidObjs.filter(b => {
+        const rU = b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        return rU ? confirmedRegUpperSet.has(rU) : (Number(directSyncJson?.forwardedCount || 0) > 0);
+      });
+
+      if (selectedBillObjs.length === 0 || Number(directSyncJson?.forwardedCount || 0) === 0) {
+        const blockedSummary = blockedDuplicates.map(d => `• ${d.bill.billRegisterNo || d.bill.invoiceNo}: ${d.reason}`).join('\n');
+        setError(`Forward Blocked: ${blockedDuplicates.length} duplicate bill(s) rejected by ${targetDisplayName} LIVE validation.`);
+        alert(`⛔ Forward Blocked — Duplicate Invoice(s) Detected!\n\n${blockedSummary || directSyncJson?.confirmationMessage || 'No eligible bills forwarded.'}`);
+        return;
+      }
+
+      const forwardedIds = new Set(selectedBillObjs.map(b => String(b.id)));
+      const confirmedNumericIds = selectedBillObjs.map(b => Number(b.id)).filter(n => !isNaN(n) && n > 0);
+      const selectedRegNos = selectedBillObjs.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
+      const forwardedCount = selectedBillObjs.length;
+      const forwardedRegUpperSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
+
+      // 1. Non-blocking background sync to legacy backend for confirmed bills only
       fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ids: numericIds,
+          ids: confirmedNumericIds,
           regNos: selectedRegNos,
           targetStage: targetAssistant,
           action: 'FORWARD',
@@ -2749,18 +2795,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         billForwardTo: formData.billForwardTo || 'Stock Officer-1'
       };
 
-      // Unique Idempotency Key per Save attempt (PostgreSQL guarantees ONE insert even on retry / network delay)
+      // Unique Transaction ID & Idempotency Key per Save attempt (PostgreSQL atomic transaction guarantees ONE insert even on retry / concurrency)
+      const transactionId = `TXN_SAVE_${selectedMasterCode || 'COMP'}_${Date.now()}_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
       const idempotencyKey = `QS_${selectedMasterCode || 'COMP'}_${normalizedInvNo}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-      // Single Authoritative PostgreSQL Save (Advisory Lock + Idempotency Key + Active-Only Duplicate Validation)
-      // NEVER fires a second Spring Boot INSERT — completely eliminates Double Entry (2 rows for 1 save)
+      // Single Authoritative PostgreSQL Save (Atomic Transaction + Advisory Lock + Idempotency Key + LIVE DB Master Unique Constraint)
       const sqlRes = await fetch('/api/bills-workflow-sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'BULK_SYNC',
+          transactionId,
           idempotencyKey,
-          dbMasterValidated: true,
           bills: [directSqlBillPayload]
         })
       });

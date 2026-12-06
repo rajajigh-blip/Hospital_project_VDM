@@ -27,6 +27,7 @@ function getPool() {
 }
 
 let schemaInitialized = false;
+let liveBillIntegritySchemaReady = false;
 
 async function safeExec(db, sql, params = []) {
   try {
@@ -3889,9 +3890,164 @@ export default async function handler(req, res) {
 
         const normInvStrict = (v) => String(v || '').trim().replace(/\s+/g, '').replace(/[|/]/g, '-').toUpperCase();
         const normCodeStrict = (v) => String(v || '').trim().replace(/\s+/g, '').toUpperCase();
+        const normCompanyCodeKey = (code) => {
+          const upper = String(code || '').trim().toUpperCase();
+          if (!upper) return '';
+          const stripped = upper.replace(/^(COMP-|C)0*/, '').replace(/^0+/, '');
+          if (stripped && /^\d+$/.test(stripped)) return stripped;
+          return upper.replace(/[^A-Z0-9]/g, '');
+        };
+        const formatCanonicalCompanyCode = (code, fallbackId = null) => {
+          const key = normCompanyCodeKey(code);
+          if (key && /^\d+$/.test(key)) return `C${key}`;
+          if (key) return key.startsWith('C') ? key : `C${key}`;
+          if (fallbackId != null && Number(fallbackId) > 0) return `C${Number(fallbackId)}`;
+          return '';
+        };
+        const generateUniqueTxnId = (prefix = 'TXN') =>
+          `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
-        // Strictly count ONLY Active Pending Bills & Active Paid Bills (NEVER Hidden/Removed/Deleted/Archived/Inactive/Cancelled/Obsolete records)
-        const INACTIVE_STATUS_KEYWORDS = ['HIDDEN', 'REMOVED', 'DELETED', 'ARCHIVED', 'INACTIVE', 'CANCELLED', 'OBSOLETE', 'REJECTED'];
+        const ensureLiveBillIntegritySchema = async () => {
+          if (liveBillIntegritySchemaReady) return;
+          await safeExec(
+            db,
+            `CREATE TABLE IF NOT EXISTS db_master_bills (
+              id BIGSERIAL PRIMARY KEY,
+              transaction_id TEXT UNIQUE NOT NULL,
+              idempotency_key TEXT UNIQUE,
+              bill_register_no TEXT UNIQUE NOT NULL,
+              received_date DATE,
+              company_code TEXT NOT NULL,
+              company_code_key TEXT NOT NULL,
+              company_name TEXT NOT NULL,
+              company_name_address TEXT,
+              invoice_no TEXT NOT NULL,
+              invoice_no_key TEXT NOT NULL,
+              invoice_date DATE,
+              amount NUMERIC(14,2) DEFAULT 0,
+              supply_order_no TEXT,
+              supply_order_date DATE,
+              supply_to TEXT,
+              bill_forward_to TEXT,
+              is_live_duplicate_eligible BOOLEAN NOT NULL DEFAULT TRUE,
+              record_lifecycle TEXT NOT NULL DEFAULT 'LIVE',
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )`
+          );
+          await safeExec(
+            db,
+            `CREATE UNIQUE INDEX IF NOT EXISTS uq_db_master_live_company_invoice
+             ON db_master_bills (company_code_key, invoice_no_key)
+             WHERE is_live_duplicate_eligible = TRUE AND record_lifecycle = 'LIVE'`
+          );
+          await safeExec(
+            db,
+            `CREATE TABLE IF NOT EXISTS bill_live_duplicate_registry (
+              id BIGSERIAL PRIMARY KEY,
+              scope TEXT NOT NULL,
+              company_code TEXT NOT NULL,
+              company_code_key TEXT NOT NULL,
+              invoice_no TEXT NOT NULL,
+              invoice_no_key TEXT NOT NULL,
+              bill_register_no TEXT,
+              bill_status TEXT DEFAULT 'Pending',
+              is_live BOOLEAN NOT NULL DEFAULT TRUE,
+              transaction_id TEXT,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )`
+          );
+          await safeExec(
+            db,
+            `CREATE UNIQUE INDEX IF NOT EXISTS uq_bill_live_dup_scope_company_invoice
+             ON bill_live_duplicate_registry (scope, company_code_key, invoice_no_key)
+             WHERE is_live = TRUE`
+          );
+          await safeExec(
+            db,
+            `CREATE TABLE IF NOT EXISTS bill_forward_audit_log (
+              id BIGSERIAL PRIMARY KEY,
+              request_id TEXT,
+              transaction_id TEXT NOT NULL,
+              bill_register_no TEXT NOT NULL,
+              company_code TEXT,
+              invoice_no TEXT,
+              forward_status TEXT NOT NULL,
+              forwarded_to TEXT NOT NULL,
+              target_stage TEXT NOT NULL,
+              forwarded_by TEXT,
+              forwarded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              remarks TEXT
+            )`
+          );
+          await safeExec(
+            db,
+            `CREATE UNIQUE INDEX IF NOT EXISTS uq_bill_forward_audit_req_reg
+             ON bill_forward_audit_log (request_id, bill_register_no)
+             WHERE request_id IS NOT NULL`
+          );
+          await safeExec(
+            db,
+            `CREATE TABLE IF NOT EXISTS bill_save_idempotency (
+              idempotency_key TEXT PRIMARY KEY,
+              bill_register_no TEXT,
+              transaction_id TEXT,
+              company_code TEXT,
+              invoice_no TEXT,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )`
+          );
+          await safeExec(db, `ALTER TABLE bill_save_idempotency ADD COLUMN IF NOT EXISTS transaction_id TEXT`);
+          await safeExec(db, `ALTER TABLE bill_save_idempotency ADD COLUMN IF NOT EXISTS company_code TEXT`);
+          await safeExec(db, `ALTER TABLE bill_save_idempotency ADD COLUMN IF NOT EXISTS invoice_no TEXT`);
+          liveBillIntegritySchemaReady = true;
+        };
+
+        const loadCompanyCodeLookupMap = async () => {
+          const mapByName = new Map();
+          const mapByCodeKey = new Map();
+          const compRows = await db
+            .query(`SELECT id, company_code, name, address FROM company_details ORDER BY id DESC`)
+            .catch(() => ({ rows: [] }));
+          for (const c of compRows.rows || []) {
+            const canonCode = formatCanonicalCompanyCode(c.company_code, c.id);
+            const codeKey = normCompanyCodeKey(canonCode);
+            const nameKey = normCompanyKey(c.name);
+            const entry = {
+              id: Number(c.id),
+              companyCode: canonCode,
+              companyCodeKey: codeKey,
+              name: String(c.name || '').split(',')[0].trim().toUpperCase(),
+              address: String(c.address || '').trim().toUpperCase()
+            };
+            if (nameKey && !mapByName.has(nameKey)) mapByName.set(nameKey, entry);
+            if (codeKey && !mapByCodeKey.has(codeKey)) mapByCodeKey.set(codeKey, entry);
+          }
+          return { mapByName, mapByCodeKey };
+        };
+
+        const resolveBillCompanyIdentity = (billObj, lookup) => {
+          const rawCode = billObj?.companyCode || billObj?.company_code || '';
+          const rawAddr = billObj?.companyNameAndAddress || billObj?.company_name_address || '';
+          const rawName = billObj?.companyName || billObj?.company_name || String(rawAddr).split(',')[0] || '';
+          const codeKeyFromInput = normCompanyCodeKey(rawCode);
+          const nameKey = normCompanyKey(rawName || rawAddr);
+          const matched =
+            (codeKeyFromInput && lookup.mapByCodeKey.get(codeKeyFromInput)) ||
+            (nameKey && lookup.mapByName.get(nameKey)) ||
+            null;
+          const companyCode =
+            formatCanonicalCompanyCode(rawCode, matched?.id || billObj?.companyId) ||
+            matched?.companyCode ||
+            '';
+          const companyCodeKey = normCompanyCodeKey(companyCode) || (nameKey ? `NAME:${nameKey}` : '');
+          const companyName = String(rawName || matched?.name || 'HOSPITAL VENDOR').split(',')[0].trim().toUpperCase();
+          return { companyCode: companyCode || companyCodeKey, companyCodeKey, companyName };
+        };
+
+        // Strictly count ONLY Active Pending Bills & Active Paid Bills (NEVER Hidden/Removed/Deleted/Archived/Historical/Inactive/Cancelled/Obsolete records)
+        const INACTIVE_STATUS_KEYWORDS = ['HIDDEN', 'REMOVED', 'DELETED', 'ARCHIVED', 'HISTORICAL', 'INACTIVE', 'CANCELLED', 'OBSOLETE', 'REJECTED'];
         const isActiveBillForDuplicateCheck = (row) => {
           if (!row) return false;
           const st = String(row.status || row.bill_status || '').toUpperCase();
@@ -4114,40 +4270,85 @@ export default async function handler(req, res) {
           });
         }
 
+        if (action === 'SET_DB_MASTER_LIFECYCLE') {
+          await ensureLiveBillIntegritySchema();
+          const targetReg = String(body.billRegisterNo || '').trim();
+          const lifecycle = String(body.recordLifecycle || 'HISTORICAL').trim().toUpperCase();
+          const allowedLifecycles = new Set(['LIVE', 'DELETED', 'REMOVED', 'HIDDEN', 'ARCHIVED', 'HISTORICAL']);
+          if (!targetReg || !allowedLifecycles.has(lifecycle)) {
+            return res.status(400).json({ success: false, message: 'Valid billRegisterNo and recordLifecycle required.' });
+          }
+          const isLiveFlag = lifecycle === 'LIVE';
+          const client = await db.connect();
+          try {
+            await client.query('BEGIN');
+            const upd = await client.query(
+              `UPDATE db_master_bills
+               SET is_live_duplicate_eligible = $1,
+                   record_lifecycle = $2,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE UPPER(TRIM(bill_register_no)) = UPPER(TRIM($3))
+               RETURNING bill_register_no, company_code, invoice_no, is_live_duplicate_eligible, record_lifecycle`,
+              [isLiveFlag, lifecycle, targetReg]
+            );
+            await client.query(
+              `UPDATE bill_live_duplicate_registry
+               SET is_live = $1,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE scope = 'DB_MASTER' AND UPPER(TRIM(bill_register_no)) = UPPER(TRIM($2))`,
+              [isLiveFlag, targetReg]
+            );
+            await client.query('COMMIT');
+            return res.status(200).json({
+              success: true,
+              updatedCount: upd.rowCount || 0,
+              record: upd.rows?.[0] || null
+            });
+          } catch (lcErr) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw lcErr;
+          } finally {
+            client.release();
+          }
+        }
+
         if (action === 'BULK_SYNC') {
+          await ensureLiveBillIntegritySchema();
           const uploadedBills = Array.isArray(body.bills) ? body.bills : [];
           const idempotencyKey = body.idempotencyKey ? String(body.idempotencyKey).trim().slice(0, 128) : '';
-          // Transaction + Advisory Lock + Idempotency Key prevents race-condition duplicates during concurrent / double submissions
+          const requestTxnId = body.transactionId ? String(body.transactionId).trim().slice(0, 128) : generateUniqueTxnId('TXN-SAVE');
+          const companyLookup = await loadCompanyCodeLookupMap();
+          // Atomic PostgreSQL Transaction (dedicated client) + Advisory Lock + Idempotency Key + Partial Unique Constraint
           let skippedDuplicates = 0;
           let firstDuplicateMatch = null;
           let idempotentReplayRegNo = null;
-          const rowsToInsert = [];
+          let idempotentReplayTxnId = null;
+          const insertedRecords = [];
 
+          const client = await db.connect();
           try {
-            await db.query('BEGIN');
-            await db.query(`SELECT pg_advisory_xact_lock(hashtext('ghvdm_global_invoice_unique_lock'))`);
+            await client.query('BEGIN');
+            await client.query(`SELECT pg_advisory_xact_lock(hashtext('ghvdm_db_master_live_save_lock'))`);
 
+            // 1. Idempotency check (network retries NEVER create duplicate transactions or double saves)
             if (idempotencyKey) {
-              await db.query(
-                `CREATE TABLE IF NOT EXISTS bill_save_idempotency (
-                  idempotency_key TEXT PRIMARY KEY,
-                  bill_register_no TEXT,
-                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )`
-              );
-              const idemCheck = await db.query(
-                `SELECT bill_register_no FROM bill_save_idempotency WHERE idempotency_key = $1`,
+              const idemCheck = await client.query(
+                `SELECT bill_register_no, transaction_id FROM bill_save_idempotency WHERE idempotency_key = $1`,
                 [idempotencyKey]
               );
               if ((idemCheck.rows || []).length > 0) {
                 idempotentReplayRegNo = idemCheck.rows[0].bill_register_no || null;
-                await db.query('COMMIT');
-                const state = await fetchSynchronizedBillState();
+                idempotentReplayTxnId = idemCheck.rows[0].transaction_id || requestTxnId;
+                await client.query('COMMIT');
+                const state = body.fastMode === true ? { success: true } : await fetchSynchronizedBillState();
                 return res.status(200).json({
                   ...state,
+                  success: true,
                   insertedCount: 0,
                   skippedDuplicates: 0,
                   idempotentReplay: true,
+                  transactionId: idempotentReplayTxnId,
+                  idempotencyKey,
                   savedBillRegisterNo: idempotentReplayRegNo,
                   duplicateBlocked: false,
                   duplicateMatch: null
@@ -4155,24 +4356,33 @@ export default async function handler(req, res) {
               }
             }
 
-            // Check ONLY Active Pending & Active Paid Bills across Billing Entry, B1 (a1), and CMCHIS (a4)
-            const existingRegsRes = await db.query(
-              `SELECT 'MASTER' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, bill_status AS status, current_stage
-               FROM new_bill_details
-               WHERE UPPER(COALESCE(bill_status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED)%'
-               UNION ALL
-               SELECT 'A1' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A1' AS current_stage
-               FROM a1
-               WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'
-               UNION ALL
-               SELECT 'A4' AS src_tbl, bill_register_no, company_name_address, invoice_no, pending_paid, status, 'A4' AS current_stage
-               FROM a4
-               WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'`
+            // 2. Check ONLY ELIGIBLE LIVE DB MASTER RECORDS (Strictly excludes Deleted/Hidden/Removed/Archived/Historical records)
+            const liveDbMasterRes = await client.query(
+              `SELECT bill_register_no, company_code, company_code_key, company_name, invoice_no, invoice_no_key, record_lifecycle
+               FROM db_master_bills
+               WHERE is_live_duplicate_eligible = TRUE AND record_lifecycle = 'LIVE'`
             );
+            const liveRegRes = await client.query(
+              `SELECT bill_register_no, company_code, company_code_key, invoice_no, invoice_no_key, bill_status
+               FROM bill_live_duplicate_registry
+               WHERE scope = 'DB_MASTER' AND is_live = TRUE`
+            );
+            const activeNbdRes = await client.query(
+              `SELECT bill_register_no, company_name_address, invoice_no, pending_paid, bill_status AS status, current_stage
+               FROM new_bill_details
+               WHERE COALESCE(TRIM(invoice_no), '') <> ''
+                 AND UPPER(COALESCE(current_stage, 'REGISTERING')) IN ('REGISTERING', 'BILLING_ENTRY')
+                 AND UPPER(COALESCE(bill_status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|HISTORICAL|INACTIVE|CANCELLED|OBSOLETE|REJECTED)%'`
+            );
+            const maxRegRes = await client.query(
+              `SELECT bill_register_no FROM new_bill_details
+               UNION
+               SELECT bill_register_no FROM db_master_bills`
+            );
+
             let maxSeq2026 = 0;
-            const existingCompInvMap = new Map();
             const existingRegNoSet = new Set();
-            for (const r of existingRegsRes.rows || []) {
+            for (const r of maxRegRes.rows || []) {
               const rRegU = String(r.bill_register_no || '').trim().toUpperCase();
               if (rRegU) existingRegNoSet.add(rRegU);
               const m = String(r.bill_register_no || '').trim().match(/^(\d{4})-(\d+)$/);
@@ -4180,47 +4390,78 @@ export default async function handler(req, res) {
                 const s = parseInt(m[2], 10);
                 if (!isNaN(s) && s > maxSeq2026 && s < 9000) maxSeq2026 = s;
               }
-              if (!isActiveBillForDuplicateCheck(r)) continue;
-              const cKey = normCompanyKey(r.company_name_address);
-              const iKey = normInvStrict(r.invoice_no);
-              if (cKey && iKey && !existingCompInvMap.has(`${cKey}|${iKey}`)) {
-                const st = String(r.status || '').toUpperCase();
-                const pp = String(r.pending_paid || '').toUpperCase();
-                const isPaid = pp === 'PAID' || st === 'PAID_CLOSED';
-                const stage = String(r.current_stage || '').toUpperCase();
-                const dash = stage === 'A4' || st.includes('A4') ? 'CMCHIS (Assistant-4)' : stage === 'A1' || st.includes('A1') ? 'B1 (Assistant-1)' : 'Billing Entry';
-                existingCompInvMap.set(`${cKey}|${iKey}`, {
+            }
+
+            // Duplicate key is STRICTLY: Company Code Key + Invoice Number Key
+            const liveDbMasterComboMap = new Map();
+
+            for (const r of liveDbMasterRes.rows || []) {
+              const combo = `${r.company_code_key}|${r.invoice_no_key}`;
+              if (r.company_code_key && r.invoice_no_key && !liveDbMasterComboMap.has(combo)) {
+                liveDbMasterComboMap.set(combo, {
                   billRegisterNo: r.bill_register_no || '—',
+                  companyCode: r.company_code || '',
+                  companyName: r.company_name || '',
                   invoiceNo: r.invoice_no || '',
-                  dashboard: dash,
-                  tableStatus: isPaid ? 'Paid' : 'Pending',
-                  locationLabel: `${dash} – ${isPaid ? 'Paid Bills' : 'Pending Bills'}`
+                  dashboard: 'Billing Entry – DB Master',
+                  tableStatus: 'LIVE',
+                  locationLabel: 'Billing Entry – LIVE DB Master'
                 });
               }
             }
 
-            const skipCrossDbDupCheck = body.dbMasterValidated === true;
-            for (const pb of uploadedBills) {
+            for (const r of liveRegRes.rows || []) {
+              const combo = `${r.company_code_key}|${r.invoice_no_key}`;
+              if (r.company_code_key && r.invoice_no_key && !liveDbMasterComboMap.has(combo)) {
+                liveDbMasterComboMap.set(combo, {
+                  billRegisterNo: r.bill_register_no || '—',
+                  companyCode: r.company_code || '',
+                  invoiceNo: r.invoice_no || '',
+                  dashboard: 'Billing Entry – DB Master',
+                  tableStatus: r.bill_status || 'LIVE',
+                  locationLabel: 'Billing Entry – LIVE DB Master'
+                });
+              }
+            }
+
+            for (const r of activeNbdRes.rows || []) {
+              if (!isActiveBillForDuplicateCheck(r)) continue;
+              const identity = resolveBillCompanyIdentity(r, companyLookup);
+              const iKey = normInvStrict(r.invoice_no);
+              if (identity.companyCodeKey && iKey) {
+                const combo = `${identity.companyCodeKey}|${iKey}`;
+                if (!liveDbMasterComboMap.has(combo)) {
+                  liveDbMasterComboMap.set(combo, {
+                    billRegisterNo: r.bill_register_no || '—',
+                    companyCode: identity.companyCode,
+                    companyName: identity.companyName,
+                    invoiceNo: r.invoice_no || '',
+                    dashboard: 'Billing Entry – New Bill Details',
+                    tableStatus: 'Pending',
+                    locationLabel: 'Billing Entry – LIVE DB Master / Active Table'
+                  });
+                }
+              }
+            }
+
+            // 3. Server-Side Validation (NEVER skipped) + Atomic Insert into db_master_bills, bill_live_duplicate_registry & new_bill_details
+            for (let idx = 0; idx < uploadedBills.length; idx += 1) {
+              const pb = uploadedBills[idx];
               if (!pb) continue;
               const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
               const cleanInv = String(pb.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-');
-              const cKey = normCompanyKey(compAddr);
+              const identity = resolveBillCompanyIdentity(pb, companyLookup);
               const iKey = normInvStrict(cleanInv);
-              if (!skipCrossDbDupCheck && cKey && iKey) {
-                const comboKey = `${cKey}|${iKey}`;
-                if (existingCompInvMap.has(comboKey)) {
+
+              if (identity.companyCodeKey && iKey) {
+                const comboKey = `${identity.companyCodeKey}|${iKey}`;
+                if (liveDbMasterComboMap.has(comboKey)) {
                   skippedDuplicates += 1;
-                  if (!firstDuplicateMatch) firstDuplicateMatch = existingCompInvMap.get(comboKey);
+                  if (!firstDuplicateMatch) firstDuplicateMatch = liveDbMasterComboMap.get(comboKey);
                   continue;
                 }
-                existingCompInvMap.set(comboKey, {
-                  billRegisterNo: pb.billRegisterNo || 'New Batch',
-                  invoiceNo: cleanInv,
-                  dashboard: 'Billing Entry',
-                  tableStatus: 'Pending',
-                  locationLabel: 'Current Upload Batch'
-                });
               }
+
               let regNo = String(pb.billRegisterNo || '').trim();
               if (!regNo || regNo.includes('--') || existingRegNoSet.has(regNo.toUpperCase())) {
                 do {
@@ -4228,311 +4469,563 @@ export default async function handler(req, res) {
                   regNo = `2026-${maxSeq2026}`;
                 } while (existingRegNoSet.has(regNo.toUpperCase()));
               }
-              existingRegNoSet.add(regNo.toUpperCase());
-              rowsToInsert.push([
-                regNo,
-                pb.receivedDate || null,
-                compAddr,
-                cleanInv,
-                pb.invoiceDate || null,
-                Number(pb.amount) || 0,
-                pb.supplyOrderNo || '',
-                pb.supplyOrderDate || null,
-                pb.supplyTo || 'General | General',
-                pb.billForwardTo || 'Stock Officer-1'
-              ]);
-            }
 
-            const CHUNK = 50;
-            for (let i = 0; i < rowsToInsert.length; i += CHUNK) {
-              const slice = rowsToInsert.slice(i, i + CHUNK);
-              const placeholders = [];
-              const params = [];
-              slice.forEach((row, idx) => {
-                const base = idx * 10;
-                placeholders.push(
-                  `($${base + 1}, COALESCE($${base + 2}::date, CURRENT_DATE), $${base + 3}, $${base + 4}, COALESCE($${base + 5}::date, CURRENT_DATE), $${base + 6}, $${base + 7}, $${base + 8}::date, $${base + 9}, $${base + 10}, 'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1', 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
-                );
-                params.push(...row);
-              });
-              await db.query(
-                `INSERT INTO new_bill_details (
-                  bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
-                  amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
-                  pending_paid, bill_status, current_stage, workflow_type, target_stock_officer,
-                  route1_status, created_at, updated_at
-                ) VALUES ${placeholders.join(', ')}
-                ON CONFLICT (bill_register_no) DO UPDATE SET
-                  company_name_address = EXCLUDED.company_name_address,
-                  invoice_no = EXCLUDED.invoice_no,
-                  invoice_date = EXCLUDED.invoice_date,
-                  amount = EXCLUDED.amount,
-                  updated_at = CURRENT_TIMESTAMP`,
-                params
-              );
-            }
+              const billTxnId = idx === 0 ? requestTxnId : `${requestTxnId}-${idx + 1}`;
+              const billIdemKey = idempotencyKey ? (idx === 0 ? idempotencyKey : `${idempotencyKey}#${idx + 1}`) : null;
+              const spName = `sp_save_${idx}`;
 
-            if (idempotencyKey && rowsToInsert.length > 0) {
-              await db.query(
-                `INSERT INTO bill_save_idempotency (idempotency_key, bill_register_no)
-                 VALUES ($1, $2)
-                 ON CONFLICT (idempotency_key) DO NOTHING`,
-                [idempotencyKey, rowsToInsert[0][0] || null]
-              );
-            }
-
-            await db.query('COMMIT');
-          } catch (bulkErr) {
-            await db.query('ROLLBACK').catch(() => {});
-            throw bulkErr;
-          }
-
-          const state = await fetchSynchronizedBillState();
-          return res.status(200).json({
-            ...state,
-            insertedCount: rowsToInsert.length,
-            skippedDuplicates,
-            savedBillRegisterNo: rowsToInsert[0]?.[0] || idempotentReplayRegNo || null,
-            duplicateBlocked: uploadedBills.length === 1 && skippedDuplicates > 0,
-            duplicateMatch: firstDuplicateMatch
-          });
-        }
-
-        if (action === 'FORWARD') {
-          const rawIds = Array.isArray(body.ids) ? body.ids.map(x => Number(x)).filter(n => !isNaN(n) && n > 0) : [];
-          const rawRegNos = Array.isArray(body.regNos) ? body.regNos.map(x => String(x || '').trim()).filter(Boolean) : [];
-          const targetRaw = String(body.targetStage || 'A1').toUpperCase();
-          const targetStage = (targetRaw === 'CMCHIS' || targetRaw === 'A4' || targetRaw === 'B4') ? 'A4' : 'A1';
-          const targetDisplay = targetStage === 'A4' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
-          const forwardedBy = String(body.forwardedBy || 'Billing Entry Staff').trim();
-          const receivedBy = String(body.receivedBy || targetDisplay).trim();
-          const passedBills = Array.isArray(body.bills) ? body.bills : [];
-
-          if (rawIds.length === 0 && rawRegNos.length === 0) {
-            return res.status(400).json({ success: false, message: 'No bills selected to forward.' });
-          }
-
-          let forwardedRows = [];
-          try {
-            await db.query('BEGIN');
-
-            // 1. Batch-check which passed bills are missing in new_bill_details (1 single SELECT instead of N queries)
-            const passedWithReg = passedBills.filter(pb => pb && pb.billRegisterNo && String(pb.billRegisterNo).trim());
-            const passedRegUppers = Array.from(new Set(passedWithReg.map(pb => String(pb.billRegisterNo).trim().toUpperCase())));
-            passedWithReg.forEach(pb => {
-              const r = String(pb.billRegisterNo).trim();
-              if (!rawRegNos.includes(r)) rawRegNos.push(r);
-            });
-
-            if (passedRegUppers.length > 0) {
-              const existingRes = await db.query(
-                `SELECT UPPER(TRIM(bill_register_no)) AS reg_u FROM new_bill_details WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
-                [passedRegUppers]
-              );
-              const existingSet = new Set((existingRes.rows || []).map(r => r.reg_u));
-              const missingBills = passedWithReg.filter(pb => !existingSet.has(String(pb.billRegisterNo).trim().toUpperCase()));
-
-              const CHUNK = 50;
-              for (let i = 0; i < missingBills.length; i += CHUNK) {
-                const slice = missingBills.slice(i, i + CHUNK);
-                const placeholders = [];
-                const params = [];
-                slice.forEach((pb, idx) => {
-                  const base = idx * 10;
-                  const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
-                  placeholders.push(
-                    `($${base + 1}, COALESCE($${base + 2}::date, CURRENT_DATE), $${base + 3}, $${base + 4}, COALESCE($${base + 5}::date, CURRENT_DATE), $${base + 6}, $${base + 7}, $${base + 8}::date, $${base + 9}, $${base + 10}, 'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1', 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
-                  );
-                  params.push(
-                    String(pb.billRegisterNo).trim(),
+              await client.query(`SAVEPOINT ${spName}`);
+              try {
+                // 3a. Permanent DB Master Auto Save (enforces DB-level partial unique index uq_db_master_live_company_invoice)
+                await client.query(
+                  `INSERT INTO db_master_bills (
+                    transaction_id, idempotency_key, bill_register_no, received_date,
+                    company_code, company_code_key, company_name, company_name_address,
+                    invoice_no, invoice_no_key, invoice_date, amount,
+                    supply_order_no, supply_order_date, supply_to, bill_forward_to,
+                    is_live_duplicate_eligible, record_lifecycle, created_at, updated_at
+                  ) VALUES (
+                    $1, $2, $3, COALESCE($4::date, CURRENT_DATE),
+                    $5, $6, $7, $8,
+                    $9, $10, COALESCE($11::date, CURRENT_DATE), $12,
+                    $13, $14::date, $15, $16,
+                    TRUE, 'LIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                  )`,
+                  [
+                    billTxnId,
+                    billIdemKey,
+                    regNo,
                     pb.receivedDate || null,
+                    identity.companyCode,
+                    identity.companyCodeKey,
+                    identity.companyName,
                     compAddr,
-                    pb.invoiceNo || '',
+                    cleanInv,
+                    iKey,
                     pb.invoiceDate || null,
                     Number(pb.amount) || 0,
                     pb.supplyOrderNo || '',
                     pb.supplyOrderDate || null,
                     pb.supplyTo || 'General | General',
                     pb.billForwardTo || 'Stock Officer-1'
+                  ]
+                );
+
+                // 3b. Concurrency-Safe Live Duplicate Registry (scope = 'DB_MASTER', enforces uq_bill_live_dup_scope_company_invoice)
+                if (identity.companyCodeKey && iKey) {
+                  await client.query(
+                    `INSERT INTO bill_live_duplicate_registry (
+                      scope, company_code, company_code_key, invoice_no, invoice_no_key,
+                      bill_register_no, bill_status, is_live, transaction_id, created_at, updated_at
+                    ) VALUES ('DB_MASTER', $1, $2, $3, $4, $5, 'Pending', TRUE, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+                    [identity.companyCode, identity.companyCodeKey, cleanInv, iKey, regNo, billTxnId]
                   );
-                });
-                await db.query(
+                }
+
+                // 3c. Insert into New Bill Details Active Table (immediately visible in existing New Bill Details Table)
+                await client.query(
                   `INSERT INTO new_bill_details (
                     bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
                     amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
                     pending_paid, bill_status, current_stage, workflow_type, target_stock_officer,
                     route1_status, created_at, updated_at
-                  ) VALUES ${placeholders.join(', ')}
-                  ON CONFLICT (bill_register_no) DO NOTHING`,
-                  params
+                  ) VALUES (
+                    $1, COALESCE($2::date, CURRENT_DATE), $3, $4, COALESCE($5::date, CURRENT_DATE),
+                    $6, $7, $8::date, $9, $10,
+                    'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1',
+                    'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                  )`,
+                  [
+                    regNo,
+                    pb.receivedDate || null,
+                    compAddr,
+                    cleanInv,
+                    pb.invoiceDate || null,
+                    Number(pb.amount) || 0,
+                    pb.supplyOrderNo || '',
+                    pb.supplyOrderDate || null,
+                    pb.supplyTo || 'General | General',
+                    pb.billForwardTo || 'Stock Officer-1'
+                  ]
                 );
-              }
-            }
 
-            // 2. Single Batch UPDATE in new_bill_details
-            const statusVal = `FORWARDED_TO_${targetStage}`;
-            const receivedCol = targetStage === 'A4' ? 'cmchis_received_at' : 'b1_received_at';
-            const updatedMaster = await db.query(
-              `UPDATE new_bill_details
-               SET current_stage = $1,
-                   bill_status = $2,
-                   pending_paid = 'Pending',
-                   ${receivedCol} = COALESCE(${receivedCol}, CURRENT_TIMESTAMP),
-                   updated_at = CURRENT_TIMESTAMP
-               WHERE (cardinality($3::bigint[]) > 0 AND id = ANY($3::bigint[]))
-                  OR (cardinality($4::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($4::text[]))
-               RETURNING *`,
-              [
-                targetStage,
-                statusVal,
-                rawIds,
-                rawRegNos.map(r => r.toUpperCase())
-              ]
-            );
-
-            forwardedRows = updatedMaster.rows || [];
-
-            // 3. Fast Batch Upsert into target Assistant table (a1 or a4) + Batch Delete from other table + Batch Audit Trail
-            const targetTbl = targetStage === 'A4' ? 'a4' : 'a1';
-            const otherTbl = targetStage === 'A4' ? 'a1' : 'a4';
-            const fwdRegUppers = Array.from(new Set(forwardedRows.map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)));
-
-            if (fwdRegUppers.length > 0) {
-              // 3a. Single batch delete from other assistant table
-              await db.query(`DELETE FROM ${otherTbl} WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [fwdRegUppers]);
-
-              // 3b. Single batch check of existing rows in target table
-              const exAsstRes = await db.query(
-                `SELECT UPPER(TRIM(bill_register_no)) AS reg_u FROM ${targetTbl} WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
-                [fwdRegUppers]
-              );
-              const exAsstSet = new Set((exAsstRes.rows || []).map(r => r.reg_u));
-
-              // 3c. Single batch UPDATE for already-present rows in target table
-              if (exAsstSet.size > 0) {
-                await db.query(
-                  `UPDATE ${targetTbl}
-                   SET status = $1,
-                       pending_paid = 'Pending',
-                       ${receivedCol} = COALESCE(${receivedCol}, CURRENT_TIMESTAMP),
-                       forwarded_by = $2
-                   WHERE UPPER(TRIM(bill_register_no)) = ANY($3::text[])`,
-                  [statusVal, forwardedBy, Array.from(exAsstSet)]
-                );
-              }
-
-              // 3d. Database-Level Duplicate Validation (Company + Invoice No) before inserting into target Assistant table
-              const existingAsstCompInvRes = await db.query(
-                `SELECT bill_register_no, company_name_address, invoice_no FROM a1
-                 WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'
-                 UNION ALL
-                 SELECT bill_register_no, company_name_address, invoice_no FROM a4
-                 WHERE UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'`
-              );
-              const existingAsstCompInvSet = new Set();
-              (existingAsstCompInvRes.rows || []).forEach(r => {
-                const rRegU = String(r.bill_register_no || '').trim().toUpperCase();
-                const ck = normCompanyKey(r.company_name_address);
-                const ik = normInvStrict(r.invoice_no);
-                if (ck && ik) existingAsstCompInvSet.add(`${ck}|${ik}|${rRegU}`);
-              });
-              const hasActiveDuplicateInAsst = (row) => {
-                const ru = String(row.bill_register_no || '').trim().toUpperCase();
-                const ck = normCompanyKey(row.company_name_address);
-                const ik = normInvStrict(row.invoice_no);
-                if (!ck || !ik) return false;
-                for (const key of existingAsstCompInvSet) {
-                  if (key.startsWith(`${ck}|${ik}|`) && !key.endsWith(`|${ru}`)) return true;
-                }
-                return false;
-              };
-
-              // 3d-ii. Batch multi-row INSERT for new non-duplicate rows in target table
-              const newTargetRows = forwardedRows.filter(r => {
-                const ru = String(r.bill_register_no || '').trim().toUpperCase();
-                if (!ru || exAsstSet.has(ru)) return false;
-                if (hasActiveDuplicateInAsst(r)) return false;
-                const ck = normCompanyKey(r.company_name_address);
-                const ik = normInvStrict(r.invoice_no);
-                if (ck && ik) existingAsstCompInvSet.add(`${ck}|${ik}|${ru}`);
-                return true;
-              });
-              const CHUNK = 50;
-              for (let i = 0; i < newTargetRows.length; i += CHUNK) {
-                const slice = newTargetRows.slice(i, i + CHUNK);
-                const placeholders = [];
-                const params = [];
-                slice.forEach((row, idx) => {
-                  const base = idx * 13;
-                  placeholders.push(
-                    `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, 'Pending', $${base + 12}, CURRENT_TIMESTAMP, $${base + 13})`
-                  );
-                  params.push(
-                    String(row.bill_register_no || '').trim(),
-                    row.received_date,
-                    row.company_name_address,
-                    row.invoice_no,
-                    row.invoice_date,
-                    row.amount,
-                    row.supply_order_no,
-                    row.supply_order_date,
-                    row.supply_to,
-                    row.stock_book_name,
-                    row.stock_book_page_no,
-                    statusVal,
-                    forwardedBy
-                  );
-                });
-                await db.query(
-                  `INSERT INTO ${targetTbl} (
-                    bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
-                    amount, supply_order_no, supply_order_date, supply_to, stock_book_name, stock_book_page_no,
-                    pending_paid, status, ${receivedCol}, forwarded_by
-                  ) VALUES ${placeholders.join(', ')}`,
-                  params
-                );
-              }
-
-              // 3e. Single Batch Multi-Row Audit Trail Insert (100% Audit History preserved!)
-              try {
-                for (let i = 0; i < forwardedRows.length; i += CHUNK) {
-                  const slice = forwardedRows.slice(i, i + CHUNK);
-                  const placeholders = [];
-                  const params = [];
-                  slice.forEach((row, idx) => {
-                    const regNo = String(row.bill_register_no || '').trim();
-                    const base = idx * 5;
-                    placeholders.push(`($${base + 1}, CURRENT_TIMESTAMP, 'BILLING_ENTRY', $${base + 2}, $${base + 3}, 'FORWARDED', $${base + 4}, $${base + 5})`);
-                    params.push(
-                      regNo,
-                      forwardedBy,
-                      receivedBy,
-                      `Forwarded from Billing Entry Dashboard to ${receivedBy}`,
-                      `Bill ${regNo} (${row.invoice_no || ''}) forwarded by ${forwardedBy} to ${receivedBy}`
-                    );
+                await client.query(`RELEASE SAVEPOINT ${spName}`);
+                existingRegNoSet.add(regNo.toUpperCase());
+                if (identity.companyCodeKey && iKey) {
+                  liveDbMasterComboMap.set(`${identity.companyCodeKey}|${iKey}`, {
+                    billRegisterNo: regNo,
+                    companyCode: identity.companyCode,
+                    companyName: identity.companyName,
+                    invoiceNo: cleanInv,
+                    dashboard: 'Billing Entry – DB Master',
+                    tableStatus: 'LIVE',
+                    locationLabel: 'Current Submission Batch'
                   });
-                  await db.query(
-                    `INSERT INTO bill_correction_audit_trails (
-                      bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
-                    ) VALUES ${placeholders.join(', ')}`,
-                    params
-                  );
                 }
-              } catch (auditErr) {}
+                insertedRecords.push({
+                  billRegisterNo: regNo,
+                  transactionId: billTxnId,
+                  companyCode: identity.companyCode,
+                  invoiceNo: cleanInv
+                });
+              } catch (insertErr) {
+                await client.query(`ROLLBACK TO SAVEPOINT ${spName}`);
+                if (insertErr && insertErr.code === '23505') {
+                  skippedDuplicates += 1;
+                  if (!firstDuplicateMatch) {
+                    firstDuplicateMatch = {
+                      billRegisterNo: regNo,
+                      companyCode: identity.companyCode,
+                      companyName: identity.companyName,
+                      invoiceNo: cleanInv,
+                      dashboard: 'Billing Entry – DB Master',
+                      tableStatus: 'LIVE',
+                      locationLabel: 'Billing Entry – LIVE DB Master (DB Unique Constraint)'
+                    };
+                  }
+                  continue;
+                }
+                throw insertErr;
+              }
             }
 
-            await db.query('COMMIT');
-          } catch (txErr) {
-            await db.query('ROLLBACK').catch(() => {});
-            throw txErr;
+            if (idempotencyKey && insertedRecords.length > 0) {
+              await client.query(
+                `INSERT INTO bill_save_idempotency (idempotency_key, bill_register_no, transaction_id, company_code, invoice_no)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (idempotency_key) DO NOTHING`,
+                [
+                  idempotencyKey,
+                  insertedRecords[0].billRegisterNo,
+                  insertedRecords[0].transactionId,
+                  insertedRecords[0].companyCode,
+                  insertedRecords[0].invoiceNo
+                ]
+              );
+            }
+
+            await client.query('COMMIT');
+          } catch (bulkErr) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw bulkErr;
+          } finally {
+            client.release();
           }
 
-          const state = await fetchSynchronizedBillState();
-          const fCount = forwardedRows.length || rawRegNos.length || rawIds.length;
+          const state = body.fastMode === true ? { success: true } : await fetchSynchronizedBillState();
           return res.status(200).json({
             ...state,
+            success: true,
+            insertedCount: insertedRecords.length,
+            insertedRecords,
+            skippedDuplicates,
+            transactionId: insertedRecords[0]?.transactionId || requestTxnId,
+            idempotencyKey: idempotencyKey || null,
+            savedBillRegisterNo: insertedRecords[0]?.billRegisterNo || idempotentReplayRegNo || null,
+            duplicateBlocked: uploadedBills.length === 1 && skippedDuplicates > 0,
+            duplicateMatch: firstDuplicateMatch
+          });
+        }
+
+        if (action === 'FORWARD') {
+          await ensureLiveBillIntegritySchema();
+          const rawIds = Array.isArray(body.ids) ? body.ids.map(x => Number(x)).filter(n => !isNaN(n) && n > 0) : [];
+          const rawRegNos = Array.isArray(body.regNos) ? body.regNos.map(x => String(x || '').trim()).filter(Boolean) : [];
+          const targetRaw = String(body.targetStage || 'A1').toUpperCase();
+          const targetStage = (targetRaw === 'CMCHIS' || targetRaw === 'A4' || targetRaw === 'B4') ? 'A4' : 'A1';
+          const destScope = targetStage === 'A4' ? 'CMCHIS' : 'B1';
+          const targetTbl = targetStage === 'A4' ? 'a4' : 'a1';
+          const targetDisplay = targetStage === 'A4' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
+          const forwardedBy = String(body.forwardedBy || 'Billing Entry Staff').trim();
+          const receivedBy = String(body.receivedBy || targetDisplay).trim();
+          const passedBills = Array.isArray(body.bills) ? body.bills : [];
+          const requestId = body.requestId
+            ? String(body.requestId).trim().slice(0, 128)
+            : (body.idempotencyKey ? String(body.idempotencyKey).trim().slice(0, 128) : generateUniqueTxnId('REQ-FWD'));
+          const forwardTxnId = body.transactionId
+            ? String(body.transactionId).trim().slice(0, 128)
+            : generateUniqueTxnId('TXN-FWD');
+          const companyLookup = await loadCompanyCodeLookupMap();
+
+          if (rawIds.length === 0 && rawRegNos.length === 0 && passedBills.length === 0) {
+            return res.status(400).json({ success: false, message: 'No bills selected to forward.' });
+          }
+
+          let forwardedRows = [];
+          const blockedDuplicates = [];
+          const passedBillByReg = new Map();
+          for (const pb of passedBills) {
+            if (pb && pb.billRegisterNo) {
+              const r = String(pb.billRegisterNo).trim();
+              if (r) {
+                passedBillByReg.set(r.toUpperCase(), pb);
+                if (!rawRegNos.includes(r)) rawRegNos.push(r);
+              }
+            }
+          }
+
+          const client = await db.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`ghvdm_forward_lock_${targetStage}`]);
+
+            // 0. Idempotent Forwarding Check (network retry with same requestId returns prior result without duplicate)
+            if (body.requestId || body.idempotencyKey) {
+              const priorFwd = await client.query(
+                `SELECT bill_register_no, transaction_id, forwarded_to, forwarded_at
+                 FROM bill_forward_audit_log
+                 WHERE request_id = $1 AND forward_status = 'SUCCESS'`,
+                [requestId]
+              );
+              if ((priorFwd.rows || []).length > 0) {
+                const priorRegs = priorFwd.rows.map(r => r.bill_register_no);
+                await client.query('COMMIT');
+                const state = body.fastMode === true ? { success: true } : await fetchSynchronizedBillState();
+                return res.status(200).json({
+                  ...state,
+                  success: true,
+                  idempotentReplay: true,
+                  requestId,
+                  transactionId: priorFwd.rows[0].transaction_id || forwardTxnId,
+                  forwardedCount: priorRegs.length,
+                  forwardedRegNos: priorRegs,
+                  blockedDuplicates: [],
+                  duplicateBlocked: false,
+                  confirmationMessage: `${priorRegs.length} BILLS ALREADY FORWARDED (IDEMPOTENT REPLAY).`
+                });
+              }
+            }
+
+            // 1. Load candidate source bills from new_bill_details (ONLY unforwarded / active bills in New Bill Details)
+            const candidateRes = await client.query(
+              `SELECT * FROM new_bill_details
+               WHERE (cardinality($1::bigint[]) > 0 AND id = ANY($1::bigint[]))
+                  OR (cardinality($2::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($2::text[]))
+               ORDER BY id ASC`,
+              [rawIds, rawRegNos.map(r => r.toUpperCase())]
+            );
+            const candidateRows = (candidateRes.rows || []).filter(r => {
+              const st = String(r.bill_status || '').toUpperCase();
+              const stg = String(r.current_stage || '').toUpperCase();
+              if (st.startsWith('FORWARDED_TO_') || st.startsWith('FORWARDED TO ')) return false;
+              if (['A1', 'B1', 'A4', 'B4', 'CMCHIS', 'OS', 'JAO', 'PAID_CLOSED'].includes(stg)) return false;
+              return true;
+            });
+
+            if (candidateRows.length === 0) {
+              await client.query('COMMIT');
+              const state = body.fastMode === true ? { success: true } : await fetchSynchronizedBillState();
+              return res.status(200).json({
+                ...state,
+                success: true,
+                requestId,
+                transactionId: forwardTxnId,
+                forwardedCount: 0,
+                forwardedRegNos: [],
+                blockedDuplicates: [],
+                duplicateBlocked: false,
+                message: 'No pending unforwarded bills found to forward.'
+              });
+            }
+
+            // 2. INDEPENDENT DESTINATION LIVE SCREEN DUPLICATE CHECK (Pending + Paid ONLY in targetTbl: a1 for B1, a4 for CMCHIS)
+            //    STRICTLY excludes Deleted/Hidden/Removed/Archived/Historical/Returned/Pushback records and NEVER mixes B1 & CMCHIS!
+            const destLiveRes = await client.query(
+              `SELECT bill_register_no, company_name_address, invoice_no, pending_paid, status
+               FROM ${targetTbl}
+               WHERE COALESCE(TRIM(invoice_no), '') <> ''
+                 AND UPPER(COALESCE(status, '')) NOT SIMILAR TO '%(HIDDEN|REMOVED|DELETED|ARCHIVED|HISTORICAL|INACTIVE|CANCELLED|OBSOLETE|REJECTED|RETURNED|PUSHBACK)%'`
+            );
+            const destRegRes = await client.query(
+              `SELECT bill_register_no, company_code, company_code_key, invoice_no, invoice_no_key, bill_status
+               FROM bill_live_duplicate_registry
+               WHERE scope = $1 AND is_live = TRUE`,
+              [destScope]
+            );
+
+            // Map destination LIVE (Pending + Paid) by STRICT key: Company Code Key + Invoice Number Key
+            const destLiveComboMap = new Map();
+            const destExistingRegSet = new Set();
+
+            for (const r of destLiveRes.rows || []) {
+              const rRegU = String(r.bill_register_no || '').trim().toUpperCase();
+              if (rRegU) destExistingRegSet.add(rRegU);
+              if (!isActiveBillForDuplicateCheck({ ...r, src_tbl: targetStage })) continue;
+              const identity = resolveBillCompanyIdentity(r, companyLookup);
+              const iKey = normInvStrict(r.invoice_no);
+              if (identity.companyCodeKey && iKey) {
+                const combo = `${identity.companyCodeKey}|${iKey}`;
+                if (!destLiveComboMap.has(combo)) {
+                  const stU = String(r.status || '').toUpperCase();
+                  const ppU = String(r.pending_paid || '').toUpperCase();
+                  const isPaid = ppU === 'PAID' || stU === 'PAID_CLOSED';
+                  destLiveComboMap.set(combo, {
+                    billRegisterNo: r.bill_register_no || '—',
+                    companyCode: identity.companyCode,
+                    invoiceNo: r.invoice_no || '',
+                    status: isPaid ? 'Paid' : 'Pending',
+                    locationLabel: `${targetDisplay} – LIVE ${isPaid ? 'Paid Bills' : 'Pending Bills'}`
+                  });
+                }
+              }
+            }
+
+            for (const r of destRegRes.rows || []) {
+              const combo = `${r.company_code_key}|${r.invoice_no_key}`;
+              if (r.company_code_key && r.invoice_no_key && !destLiveComboMap.has(combo)) {
+                destLiveComboMap.set(combo, {
+                  billRegisterNo: r.bill_register_no || '—',
+                  companyCode: r.company_code || '',
+                  invoiceNo: r.invoice_no || '',
+                  status: r.bill_status || 'Pending',
+                  locationLabel: `${targetDisplay} – LIVE Registry`
+                });
+              }
+            }
+
+            // 3. Validate each candidate bill & perform DESTINATION-FIRST atomic insert before removing from New Bill Details
+            const statusVal = `FORWARDED_TO_${targetStage}`;
+            const receivedCol = targetStage === 'A4' ? 'cmchis_received_at' : 'b1_received_at';
+            const batchSeenKeys = new Set();
+
+            for (let idx = 0; idx < candidateRows.length; idx += 1) {
+              const row = candidateRows[idx];
+              const regNo = String(row.bill_register_no || '').trim();
+              const regU = regNo.toUpperCase();
+              const passedOverride = passedBillByReg.get(regU) || {};
+              const identity = resolveBillCompanyIdentity(
+                {
+                  companyCode: passedOverride.companyCode || row.company_code || '',
+                  companyName: passedOverride.companyName || '',
+                  companyNameAndAddress: row.company_name_address || passedOverride.companyNameAndAddress || ''
+                },
+                companyLookup
+              );
+              const cleanInv = String(row.invoice_no || '').trim();
+              const iKey = normInvStrict(cleanInv);
+              const comboKey = identity.companyCodeKey && iKey ? `${identity.companyCodeKey}|${iKey}` : '';
+
+              // Check batch-internal duplicate
+              if (comboKey && batchSeenKeys.has(comboKey)) {
+                blockedDuplicates.push({
+                  billRegisterNo: regNo,
+                  companyCode: identity.companyCode,
+                  companyName: identity.companyName,
+                  invoiceNo: cleanInv,
+                  reason: `Duplicate within selected forward batch (${identity.companyCode} + ${cleanInv})`
+                });
+                continue;
+              }
+
+              // Check destination assistant LIVE Pending + LIVE Paid
+              if (comboKey && destLiveComboMap.has(comboKey)) {
+                const match = destLiveComboMap.get(comboKey);
+                if (String(match.billRegisterNo || '').trim().toUpperCase() !== regU) {
+                  blockedDuplicates.push({
+                    billRegisterNo: regNo,
+                    companyCode: identity.companyCode,
+                    companyName: identity.companyName,
+                    invoiceNo: cleanInv,
+                    existingBillRegisterNo: match.billRegisterNo,
+                    existingStatus: match.status,
+                    locationLabel: match.locationLabel,
+                    reason: `Duplicate Invoice in ${match.locationLabel} (${match.billRegisterNo}) — Company Code: ${identity.companyCode}, Invoice: ${cleanInv}`
+                  });
+                  continue;
+                }
+              }
+
+              const billFwdTxnId = idx === 0 ? forwardTxnId : `${forwardTxnId}-${idx + 1}`;
+              const spName = `sp_fwd_${idx}`;
+              await client.query(`SAVEPOINT ${spName}`);
+              try {
+                // Step 3a: Reserve in concurrency-safe destination live duplicate registry (DB-level UNIQUE constraint)
+                if (comboKey) {
+                  await client.query(
+                    `INSERT INTO bill_live_duplicate_registry (
+                      scope, company_code, company_code_key, invoice_no, invoice_no_key,
+                      bill_register_no, bill_status, is_live, transaction_id, created_at, updated_at
+                    ) VALUES ($1, $2, $3, $4, $5, $6, 'Pending', TRUE, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+                    [destScope, identity.companyCode, identity.companyCodeKey, cleanInv, iKey, regNo, billFwdTxnId]
+                  );
+                }
+
+                // Step 3b: Insert (or update if same regNo already exists) into DESTINATION assistant table (a1 or a4)
+                if (destExistingRegSet.has(regU)) {
+                  await client.query(
+                    `UPDATE ${targetTbl}
+                     SET status = $1,
+                         pending_paid = 'Pending',
+                         ${receivedCol} = COALESCE(${receivedCol}, CURRENT_TIMESTAMP),
+                         forwarded_by = $2
+                     WHERE UPPER(TRIM(bill_register_no)) = $3`,
+                    [statusVal, forwardedBy, regU]
+                  );
+                } else {
+                  await client.query(
+                    `INSERT INTO ${targetTbl} (
+                      bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+                      amount, supply_order_no, supply_order_date, supply_to, stock_book_name, stock_book_page_no,
+                      pending_paid, status, ${receivedCol}, forwarded_by
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'Pending', $12, CURRENT_TIMESTAMP, $13)`,
+                    [
+                      regNo,
+                      row.received_date,
+                      row.company_name_address,
+                      row.invoice_no,
+                      row.invoice_date,
+                      row.amount,
+                      row.supply_order_no,
+                      row.supply_order_date,
+                      row.supply_to,
+                      row.stock_book_name,
+                      row.stock_book_page_no,
+                      statusVal,
+                      forwardedBy
+                    ]
+                  );
+                }
+
+                // Step 3c: ONLY AFTER destination insert succeeds -> remove from New Bill Details active table
+                await client.query(
+                  `UPDATE new_bill_details
+                   SET current_stage = $1,
+                       bill_status = $2,
+                       pending_paid = 'Pending',
+                       ${receivedCol} = COALESCE(${receivedCol}, CURRENT_TIMESTAMP),
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE id = $3`,
+                  [targetStage, statusVal, row.id]
+                );
+
+                // Step 3d: PERMANENT DB MASTER RETENTION — NEVER delete or modify existing db_master_bills row!
+                //          If legacy bill predates db_master_bills, insert it once without overwriting any existing record.
+                await client.query(
+                  `INSERT INTO db_master_bills (
+                    transaction_id, bill_register_no, received_date,
+                    company_code, company_code_key, company_name, company_name_address,
+                    invoice_no, invoice_no_key, invoice_date, amount,
+                    supply_order_no, supply_order_date, supply_to, bill_forward_to,
+                    is_live_duplicate_eligible, record_lifecycle, created_at, updated_at
+                  ) VALUES (
+                    $1, $2, $3,
+                    $4, $5, $6, $7,
+                    $8, $9, $10, $11,
+                    $12, $13, $14, $15,
+                    TRUE, 'LIVE', COALESCE($16, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP
+                  )
+                  ON CONFLICT (bill_register_no) DO NOTHING`,
+                  [
+                    `LEGACY-${billFwdTxnId}`,
+                    regNo,
+                    row.received_date,
+                    identity.companyCode,
+                    identity.companyCodeKey,
+                    identity.companyName,
+                    row.company_name_address,
+                    cleanInv,
+                    iKey,
+                    row.invoice_date,
+                    Number(row.amount) || 0,
+                    row.supply_order_no || '',
+                    row.supply_order_date || null,
+                    row.supply_to || 'General | General',
+                    row.bill_forward_to || 'Stock Officer-1',
+                    row.created_at || null
+                  ]
+                );
+
+                // Step 3e: Store forwarding audit info SEPARATELY (Forward Status, Forwarded To, Forwarded At, Transaction ID, Request ID)
+                await client.query(
+                  `INSERT INTO bill_forward_audit_log (
+                    request_id, transaction_id, bill_register_no, company_code, invoice_no,
+                    forward_status, forwarded_to, target_stage, forwarded_by, forwarded_at, remarks
+                  ) VALUES ($1, $2, $3, $4, $5, 'SUCCESS', $6, $7, $8, CURRENT_TIMESTAMP, $9)
+                  ON CONFLICT (request_id, bill_register_no) WHERE request_id IS NOT NULL DO NOTHING`,
+                  [
+                    requestId,
+                    billFwdTxnId,
+                    regNo,
+                    identity.companyCode,
+                    cleanInv,
+                    receivedBy,
+                    targetStage,
+                    forwardedBy,
+                    `Bill ${regNo} (${cleanInv}) forwarded by ${forwardedBy} to ${receivedBy}`
+                  ]
+                );
+
+                await client.query(
+                  `INSERT INTO bill_correction_audit_trails (
+                    bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
+                  ) VALUES ($1, CURRENT_TIMESTAMP, 'BILLING_ENTRY', $2, $3, 'FORWARDED', $4, $5)`,
+                  [
+                    regNo,
+                    forwardedBy,
+                    receivedBy,
+                    `Forwarded from Billing Entry Dashboard to ${receivedBy}`,
+                    `Bill ${regNo} (${cleanInv}) forwarded by ${forwardedBy} to ${receivedBy} [TXN: ${billFwdTxnId}, REQ: ${requestId}]`
+                  ]
+                ).catch(() => {});
+
+                await client.query(`RELEASE SAVEPOINT ${spName}`);
+                if (comboKey) {
+                  batchSeenKeys.add(comboKey);
+                  destLiveComboMap.set(comboKey, {
+                    billRegisterNo: regNo,
+                    companyCode: identity.companyCode,
+                    invoiceNo: cleanInv,
+                    status: 'Pending',
+                    locationLabel: `${targetDisplay} – Current Batch`
+                  });
+                }
+                forwardedRows.push({
+                  ...row,
+                  bill_register_no: regNo,
+                  company_code: identity.companyCode,
+                  transaction_id: billFwdTxnId
+                });
+              } catch (fwdItemErr) {
+                await client.query(`ROLLBACK TO SAVEPOINT ${spName}`);
+                if (fwdItemErr && fwdItemErr.code === '23505') {
+                  blockedDuplicates.push({
+                    billRegisterNo: regNo,
+                    companyCode: identity.companyCode,
+                    companyName: identity.companyName,
+                    invoiceNo: cleanInv,
+                    locationLabel: `${targetDisplay} – LIVE Unique Constraint`,
+                    reason: `Concurrent Duplicate Blocked in ${targetDisplay} — Company Code: ${identity.companyCode}, Invoice: ${cleanInv}`
+                  });
+                  continue;
+                }
+                throw fwdItemErr;
+              }
+            }
+
+            await client.query('COMMIT');
+          } catch (txErr) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw txErr;
+          } finally {
+            client.release();
+          }
+
+          const state = body.fastMode === true ? { success: true } : await fetchSynchronizedBillState();
+          const fCount = forwardedRows.length;
+          const forwardedRegNos = forwardedRows.map(r => String(r.bill_register_no || '').trim()).filter(Boolean);
+          return res.status(200).json({
+            ...state,
+            success: true,
+            requestId,
+            transactionId: forwardTxnId,
             forwardedCount: fCount,
-            confirmationMessage: `${fCount} BILLS FORWARDED SUCCESSFULLY – REMOVED FROM CURRENT DASHBOARD.`
+            forwardedRegNos,
+            blockedDuplicates,
+            duplicateBlocked: fCount === 0 && blockedDuplicates.length > 0,
+            confirmationMessage:
+              fCount > 0
+                ? `${fCount} BILLS FORWARDED SUCCESSFULLY TO ${targetDisplay} – REMOVED FROM NEW BILL DETAILS ONLY (DB MASTER RETAINED).`
+                : `FORWARD BLOCKED: ${blockedDuplicates.length} DUPLICATE BILL(S) DETECTED IN ${targetDisplay} LIVE RECORDS.`
           });
         }
 
@@ -4592,6 +5085,23 @@ export default async function handler(req, res) {
               try {
                 await db.query(`DELETE FROM bill_save_idempotency WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [regArr]);
               } catch (idemDelErr) {}
+              // Release live duplicate lock while retaining permanent db_master_bills audit record intact
+              try {
+                await db.query(
+                  `UPDATE bill_live_duplicate_registry
+                   SET is_live = FALSE, updated_at = CURRENT_TIMESTAMP
+                   WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
+                  [regArr]
+                );
+                await db.query(
+                  `UPDATE db_master_bills
+                   SET is_live_duplicate_eligible = FALSE,
+                       record_lifecycle = 'DELETED',
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
+                  [regArr]
+                );
+              } catch (liveRelErr) {}
               deletedCount = Math.max(dM.rowCount || 0, dA1.rowCount || 0, dA4.rowCount || 0);
             } else if (rawIds.length > 0) {
               const dM = await db.query(`DELETE FROM new_bill_details WHERE id = ANY($1::bigint[])`, [rawIds]);

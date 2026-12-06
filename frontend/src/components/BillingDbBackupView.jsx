@@ -14,9 +14,28 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { fetchMasterCompanies, getInitialMasterCompanies } from '../utils/companyMasterIntegration';
 import './BillingDbBackup.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const normCompanyKey = (s) =>
+  String(s || '')
+    .split(',')[0]
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+
+const formatCanonCompanyCode = (raw, fallbackId = null) => {
+  const upper = String(raw || '').trim().toUpperCase();
+  if (upper) {
+    const stripped = upper.replace(/^(COMP-|C)0*/, '').replace(/^0+/, '');
+    if (stripped && /^\d+$/.test(stripped)) return `C${stripped}`;
+    return upper.startsWith('C') ? upper : `C${upper}`;
+  }
+  if (fallbackId != null && Number(fallbackId) > 0) return `C${Number(fallbackId)}`;
+  return '';
+};
 
 const formatINR = (val) => {
   const num = Number(val) || 0;
@@ -50,6 +69,34 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
   const [activePreviewType, setActivePreviewType] = useState(isCmchisOnly ? 'CMCHIS' : 'B1'); // 'B1' or 'CMCHIS'
   const [previewTab, setPreviewTab] = useState('pending'); // 'pending' or 'paid'
   const [searchQuery, setSearchQuery] = useState('');
+  const [masterCompanies, setMasterCompanies] = useState(() => getInitialMasterCompanies() || []);
+
+  useEffect(() => {
+    let active = true;
+    fetchMasterCompanies()
+      .then((list) => {
+        if (active && Array.isArray(list) && list.length > 0) {
+          setMasterCompanies(list);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const resolveCompanyCode = useCallback((b) => {
+    if (!b) return '—';
+    const direct = formatCanonCompanyCode(b.companyCode || b.company_code, b.companyId || b.company_id);
+    if (direct) return direct;
+    const key = normCompanyKey(b.companyName || b.companyNameAndAddress || '');
+    if (key && Array.isArray(masterCompanies)) {
+      const matched = masterCompanies.find((c) => c && normCompanyKey(c.name) === key);
+      if (matched) {
+        const code = formatCanonCompanyCode(matched.companyCode || matched.code, matched.id);
+        if (code) return code;
+      }
+    }
+    return '—';
+  }, [masterCompanies]);
 
   // B1 Assistant-1 Database Records
   const [b1Pending, setB1Pending] = useState(() => (isB1Only && Array.isArray(jaoBills) ? jaoBills : []));
@@ -181,25 +228,35 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
 
       const wb = XLSX.utils.book_new();
 
-      // Sheet 1: Pending Bills
-      const pendingRows = pendingList.map((b, idx) => ({
-        'Sl.No': idx + 1,
-        'Bill Register No': b.billRegisterNo || '—',
-        'BR Date': b.brDate || b.receivedDate || '—',
-        'Received Date': b.receivedDate || '—',
-        'Invoice No': b.invoiceNo || '—',
-        'Invoice Date': b.invoiceDate || '—',
-        'Company Name': b.companyName || '—',
-        'Amount (₹)': parseFloat(b.amount || 0) || 0,
-        'Running Total (₹)': parseFloat(b.runningTotal || 0) || 0,
-        'No. of Days Pending': b.pendingDays || 0,
-        'Status': b.status || 'PENDING',
-        'Batch No': b.batchNo || '—'
-      }));
+      // Sheet 1: Pending Bills (Includes Company Code right before Company Name)
+      let runningPendingTotal = 0;
+      const pendingRows = pendingList.map((b, idx) => {
+        const amt = parseFloat(b.amount || 0) || 0;
+        runningPendingTotal += amt;
+        return {
+          'Sl.No': idx + 1,
+          'Bill Register No': b.billRegisterNo || '—',
+          'BR Date': b.brDate || b.receivedDate || '—',
+          'Received Date': b.receivedDate || '—',
+          'Invoice No': b.invoiceNo || '—',
+          'Invoice Date': b.invoiceDate || '—',
+          'Company Code': resolveCompanyCode(b),
+          'Company Name': b.companyName || '—',
+          'Amount (₹)': amt,
+          'Running Total (₹)': parseFloat(b.runningTotal || 0) || runningPendingTotal,
+          'No. of Days Pending': b.pendingDays || 0,
+          'Status': b.status || 'PENDING',
+          'Batch No': b.batchNo || '—'
+        };
+      });
       const wsPending = XLSX.utils.json_to_sheet(pendingRows);
+      wsPending['!cols'] = [
+        { wch: 7 }, { wch: 16 }, { wch: 13 }, { wch: 14 }, { wch: 20 }, { wch: 13 },
+        { wch: 14 }, { wch: 36 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 16 }
+      ];
       XLSX.utils.book_append_sheet(wb, wsPending, `${type}_Pending_Bills`);
 
-      // Sheet 2: Paid Bills
+      // Sheet 2: Paid Bills (Includes Company Code right before Company Name)
       const paidRows = paidList.map((b, idx) => ({
         'Sl.No': idx + 1,
         'Bill Register No': b.billRegisterNo || '—',
@@ -207,6 +264,7 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
         'Received Date': b.receivedDate || '—',
         'Invoice No': b.invoiceNo || '—',
         'Invoice Date': b.invoiceDate || '—',
+        'Company Code': resolveCompanyCode(b),
         'Company Name': b.companyName || '—',
         'Amount (₹)': parseFloat(b.amount || 0) || 0,
         'Paid Date': b.paidDate || '—',
@@ -217,6 +275,10 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
         'Status': b.status || 'PAID'
       }));
       const wsPaid = XLSX.utils.json_to_sheet(paidRows);
+      wsPaid['!cols'] = [
+        { wch: 7 }, { wch: 16 }, { wch: 13 }, { wch: 14 }, { wch: 20 }, { wch: 13 },
+        { wch: 14 }, { wch: 36 }, { wch: 14 }, { wch: 13 }, { wch: 16 }, { wch: 13 }, { wch: 16 }, { wch: 16 }, { wch: 16 }
+      ];
       XLSX.utils.book_append_sheet(wb, wsPaid, `${type}_Paid_Bills`);
 
       // Sheet 3: Audit Trail
@@ -258,6 +320,7 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
     return (
       (b.billRegisterNo && b.billRegisterNo.toLowerCase().includes(q)) ||
       (b.invoiceNo && b.invoiceNo.toLowerCase().includes(q)) ||
+      (resolveCompanyCode(b).toLowerCase().includes(q)) ||
       (b.companyName && b.companyName.toLowerCase().includes(q))
     );
   });
@@ -594,6 +657,7 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
                 <th style={{ padding: '10px 12px' }}>BR Date</th>
                 <th style={{ padding: '10px 12px' }}>Invoice No</th>
                 <th style={{ padding: '10px 12px' }}>Invoice Date</th>
+                <th style={{ padding: '10px 12px' }}>Company Code</th>
                 <th style={{ padding: '10px 12px' }}>Company Name</th>
                 <th style={{ padding: '10px 12px', textAlign: 'right' }}>Amount (₹)</th>
                 <th style={{ padding: '10px 12px' }}>Status</th>
@@ -603,7 +667,7 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
             <tbody>
               {activeRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={previewTab === 'paid' ? 9 : 8} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
+                  <td colSpan={previewTab === 'paid' ? 10 : 9} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
                     No records found for {activePreviewType} {previewTab}.
                   </td>
                 </tr>
@@ -617,6 +681,9 @@ export default function BillingDbBackupView({ onBack, assistantType, jaoBills, j
                     <td style={{ padding: '10px 12px' }}>{b.brDate || b.receivedDate || '—'}</td>
                     <td style={{ padding: '10px 12px', fontWeight: '600' }}>{b.invoiceNo || '—'}</td>
                     <td style={{ padding: '10px 12px' }}>{b.invoiceDate || '—'}</td>
+                    <td style={{ padding: '10px 12px', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                      {resolveCompanyCode(b)}
+                    </td>
                     <td style={{ padding: '10px 12px', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {b.companyName || '—'}
                     </td>

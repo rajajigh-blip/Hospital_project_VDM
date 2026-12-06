@@ -522,7 +522,7 @@ export default function CompanyWiseBillReportModal({
         [`BILL REGISTER REPORT (${dashboardLabel})`],
         [`Report Period: ${periodDisplayStr} | Report Type: ${activeReportTypeLabel}`],
         [],
-        ['Sl.No.', 'Company ID', 'Company Name', 'Bill Register No.', 'Received Date', 'Invoice No.', 'Invoice Date', 'Amount (Rs.)']
+        ['Sl.No.', 'Company Code', 'Company Name', 'Bill Register No.', 'Received Date', 'Invoice No.', 'Invoice Date', 'Amount (Rs.)']
       ];
 
       groupedReport.companyGroups.forEach((grp) => {
@@ -582,17 +582,17 @@ export default function CompanyWiseBillReportModal({
       [`COMPANY-WISE ABSTRACT REPORT (${dashboardLabel})`],
       [`Report Period: ${periodDisplayStr} | Report Type: ${activeReportTypeLabel}`],
       [],
-      ['S.No.', 'Company Name', 'No. of Bills', 'Total Amount (Rs.)']
+      ['S.No.', 'Company Code', 'Company Name', 'No. of Bills', 'Total Amount (Rs.)']
     ];
 
     groupedReport.abstractRows.forEach((ar) => {
-      abstractAoa.push([ar.sNo, ar.companyName, ar.billCount, ar.totalAmount]);
+      abstractAoa.push([ar.sNo, ar.companyId || '—', ar.companyName, ar.billCount, ar.totalAmount]);
     });
 
-    abstractAoa.push(['', 'GRAND TOTAL', groupedReport.grandTotalBills, groupedReport.grandTotalAmount]);
+    abstractAoa.push(['', '', 'GRAND TOTAL', groupedReport.grandTotalBills, groupedReport.grandTotalAmount]);
 
     const wsAbstract = XLSX.utils.aoa_to_sheet(abstractAoa);
-    wsAbstract['!cols'] = [{ wch: 10 }, { wch: 40 }, { wch: 16 }, { wch: 22 }];
+    wsAbstract['!cols'] = [{ wch: 10 }, { wch: 16 }, { wch: 40 }, { wch: 16 }, { wch: 22 }];
     XLSX.utils.book_append_sheet(wb, wsAbstract, 'Company_Wise_Abstract');
 
     const prefix = dashboardMode === 'B1_ASSISTANT' ? 'B1_Assistant' : 'Billing_Entry';

@@ -39,7 +39,7 @@ export default function DbMaster521View({ hideInnerBanner = false, onHeaderStats
     reloadRecords();
     const onCustom = () => reloadRecords();
     const onStorage = (ev) => {
-      if (!ev || ev.key === 'ghvdm_db_master_auto_save_v1') reloadRecords();
+      if (!ev || ev.key === 'ghvdm_db_master_auto_save_v2_478') reloadRecords();
     };
     window.addEventListener('ghvdm_db_master_updated', onCustom);
     window.addEventListener('storage', onStorage);
